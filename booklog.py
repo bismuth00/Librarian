@@ -1,5 +1,6 @@
 import flet as ft
 import util
+from booklog_author import BooklogAuthor
 from booklog_exlibris import BooklogExlibris
 from booklog_location import BooklogLocation
 from booklog_inventory import BooklogInventory
@@ -33,6 +34,11 @@ class Booklog(ft.Container):
                     text="シリーズ検索",
                     icon=ft.Icons.COLLECTIONS_BOOKMARK,
                     content=BooklogSeries(self.page, self.driver),
+                ),
+                ft.Tab(
+                    text="作者検索",
+                    icon=ft.Icons.PERSON_SEARCH,
+                    content=BooklogAuthor(self.page, self.driver, self.config),
                 ),
                 ft.Tab(
                     text="書棚変更",
