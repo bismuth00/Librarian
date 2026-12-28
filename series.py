@@ -1,0 +1,155 @@
+"""国立国会図書館サーチを使って、本のシリーズの全巻を調べる"""
+
+import re
+import unicodedata
+import xml.etree.ElementTree as ET
+from collections import Counter
+
+import requests
+import util
+
+API_URL = "https://ndlsearch.ndl.go.jp/api/opensearch"
+DC = "{http://purl.org/dc/elements/1.1/}"
+DCNDL = "{http://ndl.go.jp/dcndl/terms/}"
+KANJI_DIGITS = {c: i for i, c in enumerate("〇一二三四五六七八九")}
+VOLUME_ORDER = {"上": 1, "前": 1, "中": 2, "下": 3, "後": 3}
+
+
+def normalize(text):
+    """表記の揺れ(全角半角、大文字小文字、空白、記号)をなくす"""
+    text = unicodedata.normalize("NFKC", text).lower().replace("×", "x")
+    return "".join(c for c in text if c.isalnum())
+
+
+def title_keys(title):
+    """「One piece = ワンピース」のような並列タイトルは、それぞれを別名として扱う"""
+    keys = {normalize(t) for t in re.split(r"\s*[=＝]\s*", title)}
+    return keys - {""}
+
+
+def parse_volume(text):
+    """巻の表記を並べ替えと比較に使える数値にする。巻が分からなければ None を返す"""
+    text = re.sub(r"\(.*", "", unicodedata.normalize("NFKC", text)).strip()
+    m = re.search(r"\d+(\.\d+)?", text)
+    if m:
+        return float(m.group())
+    m = re.search(r"[〇一二三四五六七八九十百]+", text)
+    if m:
+        total = digit = 0
+        for c in m.group():
+            if c in "十百":
+                total += (digit or 1) * (10 if c == "十" else 100)
+                digit = 0
+            else:
+                digit = digit * 10 + KANJI_DIGITS[c]
+        return float(total + digit)
+    for key, order in VOLUME_ORDER.items():
+        if key in text:
+            return float(order)
+    return None
+
+
+def to_asin(isbn):
+    """日本の本の ISBN を ASIN にする。それ以外は None を返す"""
+    isbn = re.sub(r"[^0-9X]", "", isbn.upper())
+    if re.match(r"^9784[0-9]{9}$", isbn):
+        return util.isbn_to_asin(isbn)
+    if re.match(r"^4[0-9]{8}[0-9X]$", isbn):
+        return isbn
+    return None
+
+
+def search(**params):
+    response = requests.get(API_URL, params=params, timeout=120)
+    response.raise_for_status()
+    books = []
+    for item in ET.fromstring(response.content).iter("item"):
+        asins = [
+            to_asin(e.text or "")
+            for e in item.findall(DC + "identifier")
+            if any("ISBN" in v for v in e.attrib.values())
+        ]
+        asin = next((a for a in asins if a), None)
+        if not asin:
+            continue
+        volume = (item.findtext(DCNDL + "volume") or "").strip()
+        books.append(
+            {
+                "asin": asin,
+                "title": (item.findtext(DC + "title") or "").strip(),
+                "volume": volume,
+                "number": parse_volume(volume),
+                "creator": item.findtext(DC + "creator") or "",
+                "publisher": normalize(item.findtext(DC + "publisher") or ""),
+                # 「KCDX ; 4305」のような通し番号は巻ごとに違うので除く
+                "label": normalize(
+                    re.sub(
+                        r"\s*[;；][^.]*", "", item.findtext(DCNDL + "seriesTitle") or ""
+                    )
+                ),
+            }
+        )
+    return books
+
+
+def creator_name(creator):
+    """「遠藤, 達哉, 1980-」を「遠藤達哉」にする"""
+    return re.sub(r"[\s,，/／、]|\d{4}-(\d{4})?", "", creator)
+
+
+def select_edition(seed, books):
+    """検索した本と同じ版の巻だけを選ぶ
+
+    同じ題名でも文庫版などは別の版なので除く。ただし、出版社やレーベルの名前が
+    途中の巻で変わることがあるので、巻が重ならないものは続きとみなす。
+    """
+
+    def edition(book):
+        return book["publisher"], book["label"]
+
+    groups = {}
+    for book in books:
+        if ("文庫" in book["label"]) == ("文庫" in seed["label"]):
+            groups.setdefault(edition(book), []).append(book)
+    selected = groups.pop(edition(seed), [])
+    numbers = {b["number"] for b in selected}
+    for group in sorted(groups.values(), key=len, reverse=True):
+        found = {b["number"] for b in group}
+        if len(found & numbers) * 2 >= min(len(found), len(numbers)):
+            continue
+        selected += [b for b in group if b["number"] not in numbers]
+        numbers |= found
+    return selected
+
+
+def find_series(asin):
+    """ASIN の本と同じシリーズの本を巻の順に返す。本が見つからなければ空のリストを返す"""
+    seeds = [b for b in search(isbn=asin, cnt=20) if b["asin"] == asin]
+    if not seeds:
+        return []
+    # 同じ本が複数の図書館から登録されていることがあるので、情報の多いものを使う
+    seed = max(seeds, key=lambda b: (b["number"] is not None, b["label"] != ""))
+    if seed["number"] is None:
+        return [seed]
+
+    keys = set().union(*(title_keys(b["title"]) for b in seeds))
+    creators = Counter(creator_name(b["creator"]) for b in seeds if b["creator"])
+    books = {asin: seed}
+    searched = set()
+    for title in [t for b in seeds for t in re.split(r"\s*[=＝]\s*", b["title"])]:
+        if not normalize(title) or normalize(title) in searched:
+            continue
+        searched.add(normalize(title))
+        params = {"title": title, "mediatype": "books", "cnt": 500}
+        if creators:
+            params["creator"] = creators.most_common(1)[0][0]
+        for book in search(**params):
+            if book["number"] is None or not title_keys(book["title"]) & keys:
+                continue
+            known = books.setdefault(book["asin"], book)
+            if known is not seed and not known["label"] and book["label"]:
+                books[book["asin"]] = book
+    return sorted(
+        select_edition(seed, list(books.values())),
+        key=lambda b: (b["number"], b["asin"]),
+    )
