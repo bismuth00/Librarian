@@ -1,6 +1,7 @@
 """国立国会図書館サーチを使って、本のシリーズの全巻を調べる"""
 
 import re
+import time
 import unicodedata
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -23,10 +24,20 @@ def normalize(text):
 
 def split_title(title):
     """「One piece = ワンピース : 副題」を、題名(別名を含む)のリストと副題に分ける"""
+    # 「刑事 (デカ)」のような読みがなは、付いている巻と付いていない巻がある
+    title = re.sub(r"\s*[(（][ぁ-ゖァ-ヺー・]+[)）]\s*", "", title)
     # 「Re:ゼロ」のような題名を分けないよう、空白のあるコロンだけを区切りとみなす
     head, *subtitle = re.split(r"\s+[:：]\s+", title, maxsplit=1)
     names = [t for t in re.split(r"\s*[=＝]\s*", head) if normalize(t)]
     return names, normalize(subtitle[0]) if subtitle else ""
+
+
+def split_volume(title):
+    """「題名（６１）　巻の副題」や「題名　２」のように題名に入っている巻を取り出す"""
+    m = re.match(r"(.+?)\s*[(（]([0-9０-９]{1,3})[)）](\s|$)", title) or re.match(
+        r"(.+?)\s+第?([0-9０-９]{1,3})巻?$", title
+    )
+    return (m.group(1), m.group(2)) if m else (title, "")
 
 
 def title_keys(title):
@@ -65,9 +76,18 @@ def to_asin(isbn):
     return None
 
 
-def search(**params):
+def request(params, retry=2):
+    """国会図書館サーチは一時的にエラーを返すことがあるので、少し待ってやり直す"""
     response = requests.get(API_URL, params=params, timeout=120)
+    if response.status_code >= 500 and retry > 0:
+        time.sleep(3)
+        return request(params, retry - 1)
     response.raise_for_status()
+    return response
+
+
+def search(**params):
+    response = request(params)
     books = []
     for item in ET.fromstring(response.content).iter("item"):
         asins = [
@@ -78,12 +98,15 @@ def search(**params):
         asin = next((a for a in asins if a), None)
         if not asin:
             continue
+        title = (item.findtext(DC + "title") or "").strip()
         volume = (item.findtext(DCNDL + "volume") or "").strip()
+        if not volume:
+            title, volume = split_volume(title)
         books.append(
             {
                 "asin": asin,
-                "title": (item.findtext(DC + "title") or "").strip(),
-                "subtitle": split_title(item.findtext(DC + "title") or "")[1],
+                "title": title,
+                "subtitle": split_title(title)[1],
                 "volume": volume,
                 "number": parse_volume(volume),
                 "creator": item.findtext(DC + "creator") or "",
