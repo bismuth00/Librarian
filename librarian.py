@@ -11,7 +11,7 @@ def main(page: ft.Page):
     page.window.width = 1200
     page.window.height = 960
     page.update()
-    with util.OpenWaitDialog(page, "初期化中…"):
+    with util.OpenWaitDialog(page, "初期化中…") as wait:
         tabs = ft.Tabs(
             animation_duration=200,
             expand=True,
@@ -19,7 +19,7 @@ def main(page: ft.Page):
                 ft.Tab(
                     text="私物漫画管理",
                     icon=ft.Icons.BOOK,
-                    content=Booklog(page, config),
+                    content=Booklog(page, config, wait),
                 ),
                 ft.Tab(
                     text="会社資料管理",

@@ -44,8 +44,8 @@ class BooklogExlibris(ft.Column):
                         "category": "",
                     }
 
-            with util.OpenWaitDialog(self.page, "書籍情報取得中…"):
-                for result in util.process_text(process, control.value):
+            with util.OpenWaitDialog(self.page, "書籍情報取得中…") as wait:
+                for result in util.process_text(process, control.value, wait):
                     if not is_successful(result):
                         continue
                     book = result.unwrap()
