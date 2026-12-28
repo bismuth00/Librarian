@@ -1,7 +1,7 @@
 import json
 import flet as ft
-import booklog
-import cosmos
+from booklog import Booklog
+from cosmos import Cosmos
 import util
 
 
@@ -19,12 +19,12 @@ def main(page: ft.Page):
                 ft.Tab(
                     text="私物漫画管理",
                     icon=ft.Icons.BOOK,
-                    content=booklog.Booklog(page, config),
+                    content=Booklog(page, config),
                 ),
                 ft.Tab(
                     text="会社資料管理",
                     icon=ft.Icons.BUSINESS,
-                    content=cosmos.Cosmos(page),
+                    content=Cosmos(page),
                 ),
             ],
         )

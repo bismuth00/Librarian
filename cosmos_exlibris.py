@@ -1,5 +1,5 @@
 import flet as ft
-
+import util
 
 class CosmosExlibris(ft.Column):
     def __init__(self, page, books):
@@ -31,6 +31,11 @@ class CosmosExlibris(ft.Column):
             self.page.update()
 
         def submit(e):
+            if (len(e.data) == 13):
+                book = util.get_book_from_google_books(e.data)
+                if book:
+                    util.open_cosmos_dialog(self.page, book)
+                    return
             if len(self.list.controls) != 1:
                 e.control.focus()
                 return

@@ -99,7 +99,7 @@ class BooklogLocation(ft.Column):
             self.text.focus()
             self.page.update()
             if len(pending) > 0:
-                util.OpenErrorDialog(
+                util.open_error_dialog(
                     self.page, "{}件の変更に失敗しました".format(len(pending))
                 )
 

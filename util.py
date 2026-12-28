@@ -2,6 +2,7 @@ import time
 import re
 import os
 import json
+import requests
 from returns.result import Failure, Success
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -30,14 +31,24 @@ def login_booklog(config):
     driver = webdriver.Chrome(options=options)
     driver.implicitly_wait(0)
 
+    # 未ログインだとログイン画面に転送されるページで、ログイン状態を判定する
+    home_url = "https://booklog.jp/home"
+    login_url = "https://booklog.jp/login"
+
+    logged_in = False
     if os.path.exists("cookies.json"):
-        driver.get("https://booklog.jp/users/{}".format(config["username"]))
+        driver.get(home_url)
         with open("cookies.json", "r", encoding="utf-8") as f:
             cookies = json.load(f)
             for cookie in cookies:
                 driver.add_cookie(cookie)
-    else:
-        driver.get("https://booklog.jp/login")
+        driver.get(home_url)
+        logged_in = not driver.current_url.startswith(login_url)
+
+    if not logged_in:
+        # 期限切れのクッキーが残っていると邪魔になるので消してからログインし直す
+        driver.delete_all_cookies()
+        driver.get(login_url)
 
         e = driver.find_element(By.ID, "account")
         e.clear()
@@ -54,7 +65,7 @@ def login_booklog(config):
         time.sleep(0.1)
         button.click()  # <- これだけだと不正検知に引っ掛かるので上の行でイベントを発火させる
 
-        while driver.current_url == "https://booklog.jp/login":
+        while driver.current_url.startswith(login_url):
             time.sleep(1)
 
         driver.get("https://booklog.jp/users/{}".format(config["username"]))
@@ -194,7 +205,7 @@ class OpenWaitDialog:
         self.page.close(self.dialog)
 
 
-def OpenErrorDialog(page, title):
+def open_error_dialog(page, title):
     dialog = ft.AlertDialog(
         modal=True,
         title=ft.Text(title),
@@ -203,7 +214,7 @@ def OpenErrorDialog(page, title):
     )
     page.open(dialog)
 
-def OpenBookDialog(page, book):
+def open_book_dialog(page, book):
     table = ft.DataTable(
         heading_row_height=0,
         show_bottom_border=True,
@@ -225,3 +236,43 @@ def OpenBookDialog(page, book):
         ], tight=True),
     )
     page.open(dialog)
+
+def open_cosmos_dialog(page, book):
+    table = ft.DataTable(
+        heading_row_height=0,
+        show_bottom_border=True,
+        columns=[
+            ft.DataColumn(ft.Text("")),
+            ft.DataColumn(ft.Text("")),
+        ],
+    )
+    table.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Text("書名", selectable=True)), ft.DataCell(ft.Text(book["title"], selectable=True))]))
+    table.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Text("カテゴリ", selectable=True)), ft.DataCell(ft.Text(book["category"], selectable=True))]))
+    table.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Text("ISBN", selectable=True)), ft.DataCell(ft.TextField(book["isbn"], hint_text="ISBNを入力してください", border=ft.InputBorder.NONE, hint_style=ft.TextStyle(italic=True)))]))
+    dialog = ft.AlertDialog(
+        modal=True,
+        title=ft.Text("書籍情報"),
+        content=ft.Column(controls=[
+            table,
+        ], tight=True, width=800),
+    )
+    page.open(dialog)
+
+def get_book_from_google_books(isbn):
+    url = f"https://www.googleapis.com/books/v1/volumes?q=isbn:{isbn}"
+    try:
+        response = requests.get(url)
+        data = response.json()
+        if data['totalItems'] > 0:
+            book = {}
+            info = data['items'][0]['volumeInfo']
+            book['title'] = info.get('title', 'N/A')
+            book['category'] = ""
+            book['isbn'] = isbn
+            return book
+        else:
+            print("書籍が見つかりませんでした")
+            return None
+    except Exception as e:
+        print(f"エラー: {e}")
+        return None
