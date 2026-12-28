@@ -21,10 +21,16 @@ def normalize(text):
     return "".join(c for c in text if c.isalnum())
 
 
+def split_title(title):
+    """「One piece = ワンピース : 副題」を、題名(別名を含む)のリストと副題に分ける"""
+    # 「Re:ゼロ」のような題名を分けないよう、空白のあるコロンだけを区切りとみなす
+    head, *subtitle = re.split(r"\s+[:：]\s+", title, maxsplit=1)
+    names = [t for t in re.split(r"\s*[=＝]\s*", head) if normalize(t)]
+    return names, normalize(subtitle[0]) if subtitle else ""
+
+
 def title_keys(title):
-    """「One piece = ワンピース」のような並列タイトルは、それぞれを別名として扱う"""
-    keys = {normalize(t) for t in re.split(r"\s*[=＝]\s*", title)}
-    return keys - {""}
+    return {normalize(t) for t in split_title(title)[0]}
 
 
 def parse_volume(text):
@@ -77,6 +83,7 @@ def search(**params):
             {
                 "asin": asin,
                 "title": (item.findtext(DC + "title") or "").strip(),
+                "subtitle": split_title(item.findtext(DC + "title") or "")[1],
                 "volume": volume,
                 "number": parse_volume(volume),
                 "creator": item.findtext(DC + "creator") or "",
@@ -102,14 +109,20 @@ def select_edition(seed, books):
 
     同じ題名でも文庫版などは別の版なので除く。ただし、出版社やレーベルの名前が
     途中の巻で変わることがあるので、巻が重ならないものは続きとみなす。
+    副題が違うものは外伝などの別作品かもしれないので、出版社とレーベルが同じで、
+    巻が重ならずに続いているときだけ、副題の表記の揺れとみなす。
     """
 
     def edition(book):
         return book["publisher"], book["label"]
 
     groups = {}
+    others = {}
     for book in books:
-        if ("文庫" in book["label"]) == ("文庫" in seed["label"]):
+        if book["subtitle"] != seed["subtitle"]:
+            if edition(book) == edition(seed):
+                others.setdefault(book["subtitle"], []).append(book)
+        elif ("文庫" in book["label"]) == ("文庫" in seed["label"]):
             groups.setdefault(edition(book), []).append(book)
     selected = groups.pop(edition(seed), [])
     numbers = {b["number"] for b in selected}
@@ -118,6 +131,12 @@ def select_edition(seed, books):
         if len(found & numbers) * 2 >= min(len(found), len(numbers)):
             continue
         selected += [b for b in group if b["number"] not in numbers]
+        numbers |= found
+    for group in sorted(others.values(), key=len, reverse=True):
+        found = {b["number"] for b in group}
+        if found & numbers or not any({n - 1, n + 1} & numbers for n in found):
+            continue
+        selected += group
         numbers |= found
     return selected
 
@@ -136,8 +155,8 @@ def find_series(asin):
     creators = Counter(creator_name(b["creator"]) for b in seeds if b["creator"])
     books = {asin: seed}
     searched = set()
-    for title in [t for b in seeds for t in re.split(r"\s*[=＝]\s*", b["title"])]:
-        if not normalize(title) or normalize(title) in searched:
+    for title in [t for b in seeds for t in split_title(b["title"])[0]]:
+        if normalize(title) in searched:
             continue
         searched.add(normalize(title))
         params = {"title": title, "mediatype": "books", "cnt": 500}
