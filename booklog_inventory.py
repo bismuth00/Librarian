@@ -1,5 +1,8 @@
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.common.exceptions import TimeoutException
 import flet as ft
 import re
 import time
@@ -62,11 +65,12 @@ class BooklogInventory(ft.Column):
                         .get_attribute("href")
                         .split("/")[-1]
                     )
-                    tags = i.find_elements(By.XPATH, ".//*[@class='more-info-tags']")
-                    if len(tags) > 0:
-                        tags = tags[0].find_element(By.XPATH, "./ul/li/a").text
-                    else:
-                        tags = None
+                    tags = " ".join(
+                        t.text
+                        for t in i.find_elements(
+                            By.XPATH, ".//*[@class='more-info-tags']/ul/li/a"
+                        )
+                    )
                     dd = ft.Dropdown(
                         border_width=0,
                         options=options,
@@ -103,23 +107,33 @@ class BooklogInventory(ft.Column):
         def inventory():
             with util.OpenWaitDialog(self.page, "書籍情報変更中…"):
                 for row in self.table.rows:
-                    if row.cells[4].content.value == util.STATE_UNKNOWN_KEY:
-                        if row.cells[3].content.value == util.STATE_UNKNOWN_VALUE:
-                            continue
-                        _ = self.get_book_info(row.cells[1].content.value)
+                    state = row.cells[4].content.value
+                    marked = util.STATE_UNKNOWN_VALUE in row.cells[3].content.value.split()
+                    if state == util.STATE_UNKNOWN_KEY and not marked:
+                        util.get_book_info(self.driver, row.cells[1].content.value)
                         tags = self.driver.find_element(By.ID, "tags")
                         tags.send_keys(" " + util.STATE_UNKNOWN_VALUE)
-                    elif row.cells[4].content.value == util.STATE_CHECKED_KEY:
-                        if row.cells[3].content.value != util.STATE_UNKNOWN_VALUE:
-                            continue
-                        _ = self.get_book_info(row.cells[1].content.value)
+                    elif state == util.STATE_CHECKED_KEY and marked:
+                        util.get_book_info(self.driver, row.cells[1].content.value)
                         tags = self.driver.find_element(By.ID, "tags")
+                        # 「所在不明」だけを外し、ほかのタグは残す
+                        rest = [
+                            t
+                            for t in tags.get_attribute("value").split()
+                            if t != util.STATE_UNKNOWN_VALUE
+                        ]
                         tags.clear()
+                        tags.send_keys(" ".join(rest))
                     else:
                         continue
                     button = self.driver.find_element(By.CLASS_NAME, "positive")
                     time.sleep(0.2)
                     button.click()
+                    # 保存による画面遷移の前に次の本を開くと、前の本を誤って編集しうる
+                    try:
+                        WebDriverWait(self.driver, 3).until(EC.staleness_of(button))
+                    except TimeoutException:
+                        pass
                 self.table.rows.clear()
                 self.page.update()
 

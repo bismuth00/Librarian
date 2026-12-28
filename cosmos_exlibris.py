@@ -53,7 +53,7 @@ class CosmosExlibris(ft.Column):
                             additional_info=ft.Text(c["class_id"]),
                             leading=ft.Icon(name=ft.CupertinoIcons.BOOK),
                             title=ft.Text(c["title"]),
-                            on_click=lambda _: appendBookTable(c)
+                            on_click=lambda _, book=c: appendBookTable(book)
                         )
                     tile.book = c
                     self.list.controls.append(tile)
