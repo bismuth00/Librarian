@@ -1,4 +1,26 @@
+from collections import Counter
+from datetime import date
 import flet as ft
+import cosmos_store
+import util
+
+FILTER_ALL = "all"
+FILTER_PREFIX = "is:"
+LOCATION_NONE = "不明"
+
+
+def get_location(book):
+    return book.get("location") or LOCATION_NONE
+
+
+def match_book(book, text):
+    """管理番号(全体または番号部分)かISBNが一致するか"""
+    class_id = book["class_id"]
+    ids = class_id.split("-")
+    number = ids[1] if len(ids) > 1 and not ids[0].isdecimal() else ids[0]
+    isbn = str(book.get("isbn") or "").replace("-", "")
+    return text in (class_id, number) or (isbn != "" and text.replace("-", "") == isbn)
+
 
 class CosmosInventory(ft.Column):
     def __init__(self, page, books):
@@ -7,40 +29,233 @@ class CosmosInventory(ft.Column):
         self.books = books
 
     def build(self):
+        self.checks = {}
 
+        def create_filter(label, get_value):
+            counts = Counter(get_value(b) for b in self.books.values())
+            options = [
+                ft.dropdown.Option(
+                    key=FILTER_ALL, text="すべて ({})".format(len(self.books))
+                )
+            ]
+            for k in sorted(counts):
+                options.append(
+                    ft.dropdown.Option(
+                        key=FILTER_PREFIX + k, text="{} ({})".format(k, counts[k])
+                    )
+                )
+            return ft.Dropdown(label=label, value=FILTER_ALL, options=options)
+
+        def is_target(book):
+            return self.location.value in (
+                FILTER_ALL,
+                FILTER_PREFIX + get_location(book),
+            ) and self.category.value in (FILTER_ALL, FILTER_PREFIX + book["category"])
+
+        def show(message, error=False):
+            self.message.value = message
+            self.message.color = ft.Colors.ERROR if error else None
+
+        def count():
+            checked = sum(1 for c in self.checks.values() if c.value)
+            return checked, len(self.checks) - checked
+
+        def update_summary():
+            self.summary.value = "確認済み {}件 / 未確認 {}件".format(*count())
+
+        def on_check(_):
+            update_summary()
+            self.page.update()
+
+        def download():
+            with util.OpenWaitDialog(self.page, "データ取得中…"):
+                load()
+
+        def load():
+            self.table.rows.clear()
+            self.checks.clear()
+            self.candidates.controls.clear()
+            for key, book in self.books.items():
+                if not is_target(book):
+                    continue
+                self.checks[key] = ft.Checkbox(value=False, on_change=on_check)
+                last = "{} {}".format(
+                    book.get("inventory_state", ""), book.get("inventory_date", "")
+                )
+                self.table.rows.append(
+                    ft.DataRow(
+                        cells=[
+                            ft.DataCell(ft.Text(len(self.table.rows) + 1)),
+                            ft.DataCell(ft.Text(book["class_id"], selectable=True)),
+                            ft.DataCell(ft.Text(book["title"], selectable=True)),
+                            ft.DataCell(ft.Text(last.strip())),
+                            ft.DataCell(self.checks[key]),
+                        ]
+                    )
+                )
+            show("")
+            update_summary()
+            self.text.focus()
+            self.page.update()
+
+        def describe(key):
+            book = self.books[key]
+            return "{} {}".format(book["class_id"], book["title"])
+
+        def check(key, others=()):
+            self.checks[key].value = True
+            message = "確認済み: " + describe(key)
+            if others:
+                message += "(同じ番号の別の本: {})".format(
+                    "、".join(describe(k) for k in others)
+                )
+            show(message)
+
+        def select(key):
+            check(key)
+            self.candidates.controls.clear()
+            update_summary()
+            self.text.focus()
+            self.page.update()
+
+        def submit():
+            text = self.text.value.strip().upper()
+            self.text.value = ""
+            self.candidates.controls.clear()
+            if text and not self.checks:
+                show("先に「データ取得」を押してください", error=True)
+            elif text:
+                found = [k for k, b in self.books.items() if match_book(b, text)]
+                listed = [k for k in found if k in self.checks]
+                others = [k for k in found if k not in self.checks]
+                if len(listed) == 1:
+                    check(listed[0], others)
+                elif listed:
+                    show("「{}」の候補が複数あります。選んでください".format(text))
+                    for k in listed:
+                        self.candidates.controls.append(
+                            ft.OutlinedButton(
+                                describe(k), on_click=lambda _, key=k: select(key)
+                            )
+                        )
+                elif others:
+                    show(
+                        "一覧にない本です: "
+                        + "、".join(
+                            "{}(場所: {}、カテゴリ: {})".format(
+                                describe(k),
+                                get_location(self.books[k]),
+                                self.books[k]["category"],
+                            )
+                            for k in others
+                        ),
+                        error=True,
+                    )
+                else:
+                    show("「{}」は登録されていません".format(text), error=True)
+            update_summary()
+            self.text.focus()
+            self.page.update()
+
+        def save(dialog):
+            self.page.close(dialog)
+            today = date.today().isoformat()
+            books = dict(self.books)
+            for key, checkbox in self.checks.items():
+                books[key] = {
+                    **books[key],
+                    "inventory_state": util.STATE_CHECKED_VALUE
+                    if checkbox.value
+                    else util.STATE_UNKNOWN_VALUE,
+                    "inventory_date": today,
+                }
+            try:
+                cosmos_store.save_books(books)
+            except OSError as e:
+                util.open_error_dialog(self.page, "保存に失敗しました: {}".format(e))
+                return
+            # 書籍情報タブと共有している辞書なので、差し替えずに更新する
+            self.books.update(books)
+            checked, unknown = count()
+            self.table.rows.clear()
+            self.checks.clear()
+            self.candidates.controls.clear()
+            update_summary()
+            show("保存しました(確認済み {}件、所在不明 {}件)".format(checked, unknown))
+            self.page.update()
+
+        def confirm():
+            if not self.checks:
+                show("先に「データ取得」を押してください", error=True)
+                self.page.update()
+                return
+            dialog = ft.AlertDialog(
+                modal=True,
+                title=ft.Text("棚卸を終了しますか?"),
+                content=ft.Text(
+                    "確認済み {}件、所在不明 {}件として保存します。".format(*count())
+                ),
+                actions=[
+                    ft.TextButton("戻る", on_click=lambda _: self.page.close(dialog)),
+                    ft.FilledButton("保存", on_click=lambda _: save(dialog)),
+                ],
+            )
+            self.page.open(dialog)
+
+        self.location = create_filter("場所", get_location)
+        self.category = create_filter("カテゴリ", lambda b: b["category"])
+        # 全件の表示は時間がかかるので、最初のカテゴリを選んでおく
+        if len(self.category.options) > 1:
+            self.category.value = self.category.options[1].key
+        self.candidates = ft.Row(wrap=True)
         self.text = ft.TextField(
-            label="管理番号 or ISBN", min_lines=1, max_lines=5
+            label="管理番号 or ISBN", on_submit=lambda _: submit()
         )
+        self.message = ft.Text("")
+        self.summary = ft.Text("")
 
         self.table = ft.DataTable(
             columns=[
                 ft.DataColumn(ft.Text("")),
                 ft.DataColumn(ft.Text("管理番号")),
                 ft.DataColumn(ft.Text("書名")),
-                ft.DataColumn(ft.Text("状態")),
+                ft.DataColumn(ft.Text("前回の棚卸")),
+                ft.DataColumn(ft.Text("確認済み")),
             ],
         )
 
-        self.controls.extend([
-            ft.Divider(color=ft.Colors.TRANSPARENT),
-            ft.ResponsiveRow(
-                [
-                    ft.Column(col=8, controls=[]),
-                    ft.FilledButton(
-                        "データ取得", col=2, icon=ft.Icons.DOWNLOAD
-                    ),
-                    ft.FilledButton(
-                        "棚卸終了", col=2, icon=ft.Icons.PIN_END
-                    ),
-                ],
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            ),
-            self.text,
-            ft.Divider(),
-            ft.Column(
-                controls=[self.table],
-                scroll=ft.ScrollMode.AUTO,
-                expand=True,
-                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-            ),
-        ])
+        self.controls.extend(
+            [
+                ft.Divider(color=ft.Colors.TRANSPARENT),
+                ft.ResponsiveRow(
+                    [
+                        ft.Column(col=4, controls=[self.location]),
+                        ft.Column(col=4, controls=[self.category]),
+                        ft.FilledButton(
+                            "データ取得",
+                            col=2,
+                            icon=ft.Icons.DOWNLOAD,
+                            on_click=lambda _: download(),
+                        ),
+                        ft.FilledButton(
+                            "棚卸終了",
+                            col=2,
+                            icon=ft.Icons.PIN_END,
+                            on_click=lambda _: confirm(),
+                        ),
+                    ],
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+                self.text,
+                self.message,
+                self.candidates,
+                self.summary,
+                ft.Divider(),
+                ft.Column(
+                    controls=[self.table],
+                    scroll=ft.ScrollMode.AUTO,
+                    expand=True,
+                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                ),
+            ]
+        )

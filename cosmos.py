@@ -1,4 +1,4 @@
-import json
+import cosmos_store
 import flet as ft
 from cosmos_exlibris import CosmosExlibris
 from cosmos_inventory import CosmosInventory
@@ -6,7 +6,7 @@ from cosmos_inventory import CosmosInventory
 class Cosmos(ft.Container):
     def __init__(self, page):
         super().__init__()
-        self.books = json.load(open("books.json", "r", encoding="utf-8"))
+        self.books = cosmos_store.load_books()
         self.page = page
 
     def build(self):
