@@ -6,14 +6,18 @@ from booklog_inventory import BooklogInventory
 
 
 class Booklog(ft.Container):
-    def __init__(self, page, config):
+    def __init__(self, page, config, wait):
         super().__init__()
         self.page = page
         self.config = config
+        # build の中では進捗を表示できないので、時間のかかる処理はここで済ませる
+        wait.status("ブクログにログイン中")
+        self.driver = util.login_booklog(self.config)
+        wait.status("書棚の一覧を取得中")
+        self.categories = util.get_book_categories(self.driver, self.config)
+        wait.status("画面を準備中")
 
     def build(self):
-        self.driver = util.login_booklog(self.config)
-        self.categories = util.get_book_categories(self.driver, self.config)
         self.content = ft.Tabs(
             animation_duration=200,
             expand=True,

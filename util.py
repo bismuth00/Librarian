@@ -79,7 +79,7 @@ def verify_asin(asin):
     return True if re.match(r"^[0-9]{9}[0-9X]$", asin) else False
 
 
-def process_text(func, text):
+def process_text(func, text, wait=None):
     def process_line(line):
         i = line.split("\t")[0]
         if i.startswith("https://"):
@@ -89,7 +89,11 @@ def process_text(func, text):
         ret = func(i)
         return Success(ret) if ret else Failure(line)
 
-    return map(process_line, [line for line in text.split("\n") if line.strip()])
+    lines = [line for line in text.split("\n") if line.strip()]
+    for index, line in enumerate(lines, 1):
+        if wait:
+            wait.progress("件目を処理中", index, len(lines))
+        yield process_line(line)
 
 
 def isbn_to_asin(isbn):
@@ -195,11 +199,30 @@ def update_dropdown_location(dropdown, categories, page):
 
 class OpenWaitDialog:
     def __init__(self, page, title):
-        self.dialog = ft.AlertDialog(modal=True, title=ft.Text(title))
+        self.message = ft.Text("")
+        self.bar = ft.ProgressBar()
+        self.dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text(title),
+            content=ft.Column([self.message, self.bar], tight=True, width=400),
+        )
         self.page = page
 
     def __enter__(self):
         self.page.open(self.dialog)
+        return self
+
+    def status(self, message):
+        """件数の分からない処理の内容を表示する"""
+        self.message.value = message
+        self.bar.value = None
+        self.dialog.update()
+
+    def progress(self, message, current, total):
+        """「3 / 10 件目を処理中」のように表示する"""
+        self.message.value = "{} / {} {}".format(current, total, message)
+        self.bar.value = current / total if total else None
+        self.dialog.update()
 
     def __exit__(self, exc_type, exc_value, traceback):
         self.page.close(self.dialog)

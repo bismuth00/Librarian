@@ -31,7 +31,7 @@ class BooklogLocation(ft.Column):
             self.page.update()
 
         def submit():
-            with util.OpenWaitDialog(self.page, "書籍情報変更中…"):
+            with util.OpenWaitDialog(self.page, "書籍情報変更中…") as wait:
                 category_key = self.dropdown.value
                 category_val = next(
                     (o.text for o in self.dropdown.options if o.key == category_key)
@@ -55,7 +55,7 @@ class BooklogLocation(ft.Column):
                     except:
                         return None
 
-                for result in util.process_text(process, self.text.value):
+                for result in util.process_text(process, self.text.value, wait):
                     if is_successful(result):
                         book = result.unwrap()
                         next((c for c in self.categories if c["text"] == category_val))[

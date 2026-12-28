@@ -68,16 +68,17 @@ class CosmosInventory(ft.Column):
             self.page.update()
 
         def download():
-            with util.OpenWaitDialog(self.page, "データ取得中…"):
-                load()
+            with util.OpenWaitDialog(self.page, "データ取得中…") as wait:
+                load(wait)
 
-        def load():
+        def load(wait):
             self.table.rows.clear()
             self.checks.clear()
             self.candidates.controls.clear()
-            for key, book in self.books.items():
-                if not is_target(book):
-                    continue
+            targets = [(k, b) for k, b in self.books.items() if is_target(b)]
+            # 時間がかかるのは一覧の描画で、途中経過は取れないため件数だけ示す
+            wait.status("{}件を表示しています".format(len(targets)))
+            for key, book in targets:
                 self.checks[key] = ft.Checkbox(value=False, on_change=on_check)
                 last = "{} {}".format(
                     book.get("inventory_state", ""), book.get("inventory_date", "")

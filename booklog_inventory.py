@@ -29,7 +29,16 @@ class BooklogInventory(ft.Column):
         )
 
         def download():
-            with util.OpenWaitDialog(self.page, "カテゴリ情報取得中…"):
+            with util.OpenWaitDialog(self.page, "カテゴリ情報取得中…") as wait:
+                expected = next(
+                    (
+                        c["count"]
+                        for c in self.categories
+                        if c["key"] == self.dropdown.value
+                    ),
+                    0,
+                )
+                wait.status("書棚を開いています")
                 self.driver.get(
                     "https://booklog.jp/users/{}?category_id={}&display=card".format(
                         self.config["username"], self.dropdown.value
@@ -38,6 +47,9 @@ class BooklogInventory(ft.Column):
                 actions = ActionChains(self.driver)
                 items = self.driver.find_elements(By.CLASS_NAME, "shelf-item")
                 while True and len(items) > 0:
+                    wait.progress(
+                        "件を読み込みました", len(items), max(expected, len(items))
+                    )
                     actions.move_to_element(items[-1])
                     actions.perform()
                     time.sleep(1.5)
@@ -56,7 +68,8 @@ class BooklogInventory(ft.Column):
                         )
                     )
 
-                for i in items:
+                for index, i in enumerate(items, 1):
+                    wait.progress("件目の情報を取得中", index, len(items))
                     title = i.find_element(
                         By.XPATH, ".//*[@class='item-area-info-title']/a"
                     ).text
@@ -105,15 +118,22 @@ class BooklogInventory(ft.Column):
             self.page.update()
 
         def inventory():
-            with util.OpenWaitDialog(self.page, "書籍情報変更中…"):
+            with util.OpenWaitDialog(self.page, "書籍情報変更中…") as wait:
+                targets = []
                 for row in self.table.rows:
                     state = row.cells[4].content.value
                     marked = util.STATE_UNKNOWN_VALUE in row.cells[3].content.value.split()
-                    if state == util.STATE_UNKNOWN_KEY and not marked:
+                    if (state == util.STATE_UNKNOWN_KEY and not marked) or (
+                        state == util.STATE_CHECKED_KEY and marked
+                    ):
+                        targets.append((row, state))
+                for index, (row, state) in enumerate(targets, 1):
+                    wait.progress("件目を変更中", index, len(targets))
+                    if state == util.STATE_UNKNOWN_KEY:
                         util.get_book_info(self.driver, row.cells[1].content.value)
                         tags = self.driver.find_element(By.ID, "tags")
                         tags.send_keys(" " + util.STATE_UNKNOWN_VALUE)
-                    elif state == util.STATE_CHECKED_KEY and marked:
+                    else:
                         util.get_book_info(self.driver, row.cells[1].content.value)
                         tags = self.driver.find_element(By.ID, "tags")
                         # 「所在不明」だけを外し、ほかのタグは残す
@@ -124,8 +144,6 @@ class BooklogInventory(ft.Column):
                         ]
                         tags.clear()
                         tags.send_keys(" ".join(rest))
-                    else:
-                        continue
                     button = self.driver.find_element(By.CLASS_NAME, "positive")
                     time.sleep(0.2)
                     button.click()
