@@ -3,6 +3,7 @@ import util
 from booklog_exlibris import BooklogExlibris
 from booklog_location import BooklogLocation
 from booklog_inventory import BooklogInventory
+from booklog_series import BooklogSeries
 
 
 class Booklog(ft.Container):
@@ -27,6 +28,11 @@ class Booklog(ft.Container):
                     text="書籍情報",
                     icon=ft.Icons.MENU_BOOK,
                     content=BooklogExlibris(self.page, self.driver),
+                ),
+                ft.Tab(
+                    text="シリーズ検索",
+                    icon=ft.Icons.COLLECTIONS_BOOKMARK,
+                    content=BooklogSeries(self.page, self.driver),
                 ),
                 ft.Tab(
                     text="書棚変更",
