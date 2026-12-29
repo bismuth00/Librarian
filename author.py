@@ -267,12 +267,8 @@ def complete_authors(books):
     }
 
 
-def find_books(seed, shelf):
-    """seed と同じ作者の本を、作者、題名、巻の順に返す"""
-    others = [b for b in shelf if b["asin"] != seed["asin"]]
-    authors = complete_authors([seed] + others)
-    order = [author_key(a) for a in seed["authors"]]
-    order += sorted(authors[seed["asin"]] - set(order))
+def sort_books(shelf, authors, order):
+    """order に含まれる作者の本を、作者、題名、巻の順に返す"""
     found = [b for b in shelf if authors[b["asin"]] & set(order)]
     return sorted(
         found,
@@ -282,3 +278,23 @@ def find_books(seed, shelf):
             b["asin"],
         ),
     )
+
+
+def find_books_by_name(name, shelf):
+    """作者名で本を探す。同じ名前の作者がいなければ、名前の一部が合う作者の本を返す"""
+    names = {author_key(a) for a in split_authors([name])}
+    authors = complete_authors(shelf)
+    known = set().union(*authors.values())
+    order = set()
+    for key in names:
+        order |= {key} if key in known else {k for k in known if key in k}
+    return sort_books(shelf, authors, sorted(order))
+
+
+def find_books(seed, shelf):
+    """seed と同じ作者の本を、作者、題名、巻の順に返す"""
+    others = [b for b in shelf if b["asin"] != seed["asin"]]
+    authors = complete_authors([seed] + others)
+    order = [author_key(a) for a in seed["authors"]]
+    order += sorted(authors[seed["asin"]] - set(order))
+    return sort_books(shelf, authors, order)

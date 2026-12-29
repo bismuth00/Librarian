@@ -89,6 +89,10 @@ def request(params, retry=2):
     if response.status_code >= 500 and retry > 0:
         time.sleep(3)
         return request(params, retry - 1)
+    if response.status_code == 429:
+        raise RuntimeError(
+            "国会図書館サーチの検索回数の上限に達しました。しばらく待ってからやり直してください"
+        )
     response.raise_for_status()
     return response
 
@@ -113,6 +117,7 @@ def search(**params):
             {
                 "asin": asin,
                 "title": title,
+                "reading": item.findtext(DCNDL + "titleTranscription") or "",
                 "subtitle": split_title(title)[1],
                 "volume": volume,
                 "number": parse_volume(volume),
@@ -206,6 +211,83 @@ def search_title(title, creator, asin):
     if books:
         save_cache(key, books)
     return books
+
+
+def to_katakana(text):
+    return "".join(chr(ord(c) + 0x60) if "ぁ" <= c <= "ゖ" else c for c in text)
+
+
+def group_series(books):
+    """いろいろな作品の混ざった検索結果を、シリーズごとの本のリストに分ける"""
+    works = []
+    for book in {b["asin"]: b for b in books}.values():
+        keys, creator = title_keys(book["title"]), creator_name(book["creator"])
+        for work in works:
+            if work["keys"] & keys and work["creator"] == creator:
+                work["keys"] |= keys
+                work["books"].append(book)
+                break
+        else:
+            works.append({"keys": keys, "creator": creator, "books": [book]})
+    groups = []
+    for work in works:
+        rest = work["books"]
+        # 巻の分からない本は、ほかに巻の分かる本があれば候補にしない
+        rest = [b for b in rest if b["number"] is not None] or rest[:1]
+        while rest:
+            # 一番多い版から順に、find_series と同じ基準で同じ版の巻をまとめる
+            editions = Counter(
+                (b["subtitle"], b["publisher"], b["label"]) for b in rest
+            )
+            edition = editions.most_common(1)[0][0]
+            seed = min(
+                (
+                    b
+                    for b in rest
+                    if (b["subtitle"], b["publisher"], b["label"]) == edition
+                ),
+                key=lambda b: (b["number"] or 0, b["asin"]),
+            )
+            selected = select_edition(seed, rest)
+            groups.append([seed] + [b for b in selected if b is not seed])
+            asins = {b["asin"] for b in selected}
+            rest = [b for b in rest if b["asin"] not in asins]
+    return groups
+
+
+def find_candidates(name):
+    """書名に合うシリーズの候補を、冊数の多い順に返す
+
+    書名か読みがなが同じ作品があればそれだけを、なければ書名の一部が合う作品を返す。
+    """
+    key = normalize(name)
+    reading = to_katakana(normalize(name.replace("×", "")))
+
+    def names(book):
+        return title_keys(book["title"]) | {
+            to_katakana(k) for k in title_keys(book["reading"])
+        }
+
+    def is_same(book):
+        return bool({key, reading} & names(book))
+
+    def is_similar(book):
+        return any(key in k or reading in k for k in names(book))
+
+    cache_key = "書名:" + name
+    cached = load_cache().get(cache_key)
+    # 関係のない本で件数の上限が埋まらないよう、まず漫画の分類(726)だけを調べる
+    for params in ({"ndc": "726"}, {}):
+        if cached:
+            books = cached["books"]
+        else:
+            books = search(title=name, mediatype="books", cnt=500, **params)
+        found = [b for b in books if is_same(b)] or [b for b in books if is_similar(b)]
+        if found:
+            if not cached:
+                save_cache(cache_key, found)
+            return sorted(group_series(found), key=len, reverse=True)
+    return []
 
 
 def guess_title(asin):
