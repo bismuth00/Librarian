@@ -117,16 +117,72 @@ class BooklogInventory(ft.Column):
             self.text.focus()
             self.page.update()
 
-        def inventory():
+        def get_targets():
+            """タグを変更する本を (行, 状態) の一覧で返す"""
+            targets = []
+            for row in self.table.rows:
+                state = row.cells[4].content.value
+                marked = util.STATE_UNKNOWN_VALUE in row.cells[3].content.value.split()
+                if (state == util.STATE_UNKNOWN_KEY and not marked) or (
+                    state == util.STATE_CHECKED_KEY and marked
+                ):
+                    targets.append((row, state))
+            return targets
+
+        def confirm():
+            if not self.table.rows:
+                util.open_error_dialog(
+                    self.page, "先に「データ取得」を押してください"
+                )
+                return
+            targets = get_targets()
+            if not targets:
+                util.open_error_dialog(self.page, "変更する本はありません")
+                return
+            details = []
+            for state, label in (
+                (util.STATE_UNKNOWN_KEY, "「所在不明」タグを付ける本"),
+                (util.STATE_CHECKED_KEY, "「所在不明」タグを外す本"),
+            ):
+                titles = [r.cells[2].content.value for r, s in targets if s == state]
+                details.append(
+                    ft.Text(
+                        "{}: {}件".format(label, len(titles)),
+                        weight=ft.FontWeight.BOLD,
+                    )
+                )
+                details.extend(ft.Text("・" + title) for title in titles)
+            dialog = ft.AlertDialog(
+                modal=True,
+                title=ft.Text("棚卸を終了しますか?"),
+                content=ft.Column(
+                    [
+                        ft.Text(
+                            "一覧の{}件のうち、{}件のタグをブクログで変更します。".format(
+                                len(self.table.rows), len(targets)
+                            )
+                        ),
+                        ft.Column(
+                            details,
+                            scroll=ft.ScrollMode.AUTO,
+                            # 本が多いときは、この高さの中でスクロールさせる
+                            height=min(28 * len(details), 360),
+                            spacing=4,
+                        ),
+                    ],
+                    tight=True,
+                    width=600,
+                ),
+                actions=[
+                    ft.TextButton("戻る", on_click=lambda _: self.page.close(dialog)),
+                    ft.FilledButton("保存", on_click=lambda _: save(dialog, targets)),
+                ],
+            )
+            self.page.open(dialog)
+
+        def save(dialog, targets):
+            self.page.close(dialog)
             with util.OpenWaitDialog(self.page, "書籍情報変更中…") as wait:
-                targets = []
-                for row in self.table.rows:
-                    state = row.cells[4].content.value
-                    marked = util.STATE_UNKNOWN_VALUE in row.cells[3].content.value.split()
-                    if (state == util.STATE_UNKNOWN_KEY and not marked) or (
-                        state == util.STATE_CHECKED_KEY and marked
-                    ):
-                        targets.append((row, state))
                 for index, (row, state) in enumerate(targets, 1):
                     wait.progress("件目を変更中", index, len(targets))
                     if state == util.STATE_UNKNOWN_KEY:
@@ -175,7 +231,7 @@ class BooklogInventory(ft.Column):
                             "棚卸終了",
                             col=2,
                             icon=ft.Icons.PIN_END,
-                            on_click=lambda _: inventory(),
+                            on_click=lambda _: confirm(),
                         ),
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
