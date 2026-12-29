@@ -79,16 +79,18 @@ def group_books(shelf):
     """2 冊以上あるシリーズを、冊数の多い順に返す"""
     groups = defaultdict(list)
     for book in shelf:
-        name = split_title(book["title"])[0]
-        groups[name_key(name)].append((name, book))
+        name, number = split_title(book["title"])
+        order = float("inf") if number is None else number
+        groups[name_key(name)].append((order, book["asin"], name, book))
     result = [
         {
             # 表記が巻によって違うときは、いちばん多いものを使う
-            "title": Counter(name for name, _ in group).most_common(1)[0][0],
+            "title": Counter(name for *_, name, _ in group).most_common(1)[0][0],
             "count": len(group),
             # 冊数の多いカテゴリから順に (カテゴリ, 冊数) を並べる
-            "categories": Counter(b["category"] for _, b in group).most_common(),
-            "asins": {b["asin"] for _, b in group},
+            "categories": Counter(b["category"] for *_, b in group).most_common(),
+            # 巻の順に並べる
+            "asins": [asin for _, asin, *_ in sorted(group, key=lambda b: b[:2])],
         }
         for group in groups.values()
         if len(group) > 1

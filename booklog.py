@@ -23,6 +23,15 @@ class Booklog(ft.Container):
 
     def build(self):
         shelf = author.Shelf(self.driver, self.config["username"])
+        series = BooklogSeries(self.page, self.driver, shelf)
+
+        def search_books(asins):
+            """シリーズ検索のタブを開いて、asins のシリーズを検索する"""
+            tabs = self.content
+            tabs.selected_index = [tab.content for tab in tabs.tabs].index(series)
+            tabs.update()
+            series.search_books(asins)
+
         self.content = ft.Tabs(
             animation_duration=200,
             expand=True,
@@ -36,12 +45,12 @@ class Booklog(ft.Container):
                 ft.Tab(
                     text="シリーズ情報",
                     icon=ft.Icons.FORMAT_LIST_NUMBERED,
-                    content=BooklogSeriesList(self.page, shelf),
+                    content=BooklogSeriesList(self.page, shelf, search_books),
                 ),
                 ft.Tab(
                     text="シリーズ検索",
                     icon=ft.Icons.COLLECTIONS_BOOKMARK,
-                    content=BooklogSeries(self.page, self.driver, shelf),
+                    content=series,
                 ),
                 ft.Tab(
                     text="作者検索",

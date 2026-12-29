@@ -297,20 +297,27 @@ class OpenWaitDialog:
         self.page.close(self.dialog)
 
 
-class CopyButton(ft.IconButton):
-    """get_value の返す文字列をコピーする、目立たない小さなボタン"""
+class SmallButton(ft.IconButton):
+    """文字の横に置く、目立たない小さなボタン"""
 
-    def __init__(self, get_value):
+    def __init__(self, icon, tooltip, on_click):
         super().__init__(
-            icon=ft.Icons.COPY,
+            icon=icon,
             icon_size=14,
             icon_color=ft.Colors.OUTLINE,
             width=24,
             height=24,
             padding=0,
-            tooltip="コピー",
-            on_click=lambda _: self.copy(),
+            tooltip=tooltip,
+            on_click=on_click,
         )
+
+
+class CopyButton(SmallButton):
+    """get_value の返す文字列をコピーするボタン"""
+
+    def __init__(self, get_value):
+        super().__init__(ft.Icons.COPY, "コピー", lambda _: self.copy())
         self.get_value = get_value
 
     def copy(self):

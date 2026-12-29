@@ -5,10 +5,12 @@ import util
 
 
 class BooklogSeriesList(ft.Column):
-    def __init__(self, page, shelf):
+    def __init__(self, page, shelf, search_books):
         super().__init__()
         self.page = page
         self.shelf = shelf
+        # シリーズの本の ASIN を渡すと、シリーズ検索のタブで検索する関数
+        self.search_books = search_books
         self.series = None
 
     def build(self):
@@ -32,6 +34,23 @@ class BooklogSeriesList(ft.Column):
                 }
             )
             row.cells[-1].content.tooltip = "\n".join(names)
+            # シリーズ名のすぐ右にボタンを置く。長いシリーズ名は、ボタンの分だけ狭くして省略する
+            cell = row.cells[1]
+            name = cell.content
+            name.width = None
+            name.expand = name.expand_loose = True
+            cell.content = ft.Row(
+                [
+                    name,
+                    util.SmallButton(
+                        ft.Icons.SEARCH,
+                        "シリーズ検索",
+                        lambda _: self.search_books(item["asins"]),
+                    ),
+                ],
+                spacing=4,
+                width=self.table.widths["title"],
+            )
             self.table.rows.append(row)
 
         def search(asin, name):

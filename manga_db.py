@@ -306,6 +306,19 @@ def drop_variants(seed, books):
     return [b for b in books if b is seed or rank(b) == best[b["number"]]]
 
 
+def choose_known(asins, status):
+    """同じシリーズの本のうち、PCのデータにある最初の本を返す。なければ先頭の本を返す
+
+    データにない本から検索すると、時間のかかる国会図書館サーチに頼ることになるため。
+    """
+    if prepare(status):
+        with connect() as db:
+            for asin in asins:
+                if select(db, "asin = ? AND number IS NOT NULL", asin):
+                    return asin
+    return asins[0]
+
+
 def find_local(asin):
     """PCのデータから、ASIN の本と同じシリーズの本を巻の順に返す"""
     with connect() as db:
