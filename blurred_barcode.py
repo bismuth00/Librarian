@@ -133,7 +133,7 @@ def normalize(profile, wave):
 
 def is_clear(cost, margin):
     """波形がよく合い、2 番目に近い番号とも十分に差があるか"""
-    return cost < 0.8 and margin > cost
+    return cost < 2 and margin > cost * 0.3
 
 
 def sample(line, start, width, bend=0.0):
@@ -234,8 +234,24 @@ def find_boxes(gray, detector):
         center, (w, h), angle = cv2.minAreaRect(box.astype(np.float32))
         if w < h:
             w, h, angle = h, w, angle + 90
-        boxes.append((center, np.radians(angle), w, h))
+        angle = np.radians(angle)
+        boxes.append((center, angle, w, h))
+        if w < h * 3.2:
+            # ノイズが多いと、中央の区切りで左右半分に分かれて見つかる。残り半分を左右に補う
+            for side in (-0.46, 0.46):
+                x = center[0] + np.cos(angle) * w * side
+                y = center[1] + np.sin(angle) * w * side
+                boxes.append(((x, y), angle, w * 2.08, h))
     return boxes
+
+
+def to_linear(line):
+    """画像の明るさ (sRGB) を実際の光の量に戻す。範囲は 0~255 のまま
+
+    ぼけは光の量の平均なので、画像の明るさのまま比べると、波形が合わなくなる。
+    """
+    v = line / 255
+    return 255 * np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
 
 
 def cut_lines(gray, center, angle, width, height):
@@ -261,15 +277,16 @@ def cut_lines(gray, center, angle, width, height):
 
 def read(gray, detector):
     """画像の中から 978-4-… のバーコードを探して ISBN を返す。確かでなければ None"""
-    for center, angle, width, height in find_boxes(gray, detector):
-        for line in cut_lines(gray, center, angle, width, height):
-            for wave in (line, line[::-1]):
-                # 検出される枠は、両端の余白を含めて幅 120 ほどになる
-                w = width * MODULES / 120
-                result = decode_line(wave, (len(wave) - w) / 2, w)
-                if result is None:
-                    continue
-                isbn, cost, margin = result
-                if is_clear(cost, margin):
-                    return isbn
+    lines = [
+        (line, width * MODULES / 120)  # 検出される枠は、両端の余白を含めて幅 120 ほどになる
+        for center, angle, width, height in find_boxes(gray, detector)
+        for line in cut_lines(gray, center, angle, width, height)
+    ]
+    # 明るさの補正のしかたはカメラによって違うので、合わなければ元の明るさのままでも試す
+    for tone in (to_linear, lambda line: line):
+        for line, width in lines:
+            for wave in (tone(line), tone(line[::-1])):
+                result = decode_line(wave, (len(wave) - width) / 2, width)
+                if result and is_clear(*result[1:]):
+                    return result[0]
     return None
