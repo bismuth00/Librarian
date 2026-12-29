@@ -29,6 +29,8 @@ ZIP_TEMP = DB_FILE + ".zip.tmp"
 CHECK_SECONDS = 24 * 60 * 60
 # これより少なければ、データの形式が変わったなどで正しく読めていないとみなす
 MIN_BOOKS = 100000
+# 1巻の検索に10秒ほどかかり、回数制限もあるので、1冊ずつ調べる巻の数を抑える
+MAX_VOLUME_SEARCHES = 5
 UPDATE_LOCK = threading.Lock()
 COLUMNS = [
     "asin",
@@ -359,6 +361,64 @@ def missing_volumes(books):
     return [n for n in range(1, int(max(numbers)) + 1) if n not in numbers]
 
 
+def drop_wave_subtitle(title):
+    """「アサギロ～浅葱狼～」の副題は、付いている巻と付いていない巻があるので除く"""
+    m = re.match(r"(.+?)\s*[~～〜](.+)[~～〜]$", title)
+    # 「～外伝～」のようなものは別の作品なので残す
+    if m and not re.search(r"外伝|番外|編|スピンオフ", m.group(2)):
+        return m.group(1)
+    return title
+
+
+def choose_volume(seed, books, found):
+    """1つの巻の検索結果から、シリーズの巻として足す本を選ぶ。なければ None を返す"""
+    keys = series.title_keys(drop_wave_subtitle(seed["title"]))
+    creators = series.creator_names(seed)
+    found = [
+        b
+        for b in found
+        if series.title_keys(drop_wave_subtitle(b["title"])) & keys
+        and b["subtitle"] == seed["subtitle"]
+        and ("文庫" in b["label"]) == ("文庫" in seed["label"])
+        and b["publisher"] == seed["publisher"]
+        and series.creator_names(b) & creators
+    ]
+    # 特装版は通常版と ISBN の番号帯が違うことが多いので、シリーズに多い番号帯の本を選ぶ
+    ranges = Counter(b["asin"][:5] for b in books)
+    return max(
+        found,
+        key=lambda b: (ranges[b["asin"][:5]], b["label"] == seed["label"]),
+        default=None,
+    )
+
+
+def search_missing(asin, books, status, following=False):
+    """抜けている巻を、国会図書館サーチで1巻ずつ調べて返す
+
+    following が True なら、データにまだない新刊かもしれない、最後の次の巻も調べる。
+    """
+    seed = next((b for b in books if b["asin"] == asin), None)
+    if not seed:
+        return []
+    title = series.split_title(seed["title"])[0][0]
+    added = []
+    # 抜けが多いときは、データへの登録が遅れていることの多い新しい巻を優先する
+    numbers = missing_volumes(books)[-MAX_VOLUME_SEARCHES:]
+    if following and numbers:
+        numbers.append(int(max(b["number"] or 0 for b in books)) + 1)
+    for number in numbers:
+        status("国会図書館サーチで{}巻を検索中".format(number))
+        try:
+            found = series.search_volume(title, number)
+        except Exception as e:
+            print("抜けている巻を検索できませんでした:", type(e).__name__, e)
+            break
+        book = choose_volume(seed, books, found)
+        if book:
+            added.append(book)
+    return added
+
+
 def find_series(asin, status):
     """同じシリーズの本を巻の順に返す。戻り値は(本のリスト, 注意の文か None)"""
     books = []
@@ -367,7 +427,15 @@ def find_series(asin, status):
         books = find_local(asin)
         if books and not missing_volumes(books):
             return books, None
+    # 抜けが少なければ、時間がかかって断られやすいシリーズ全体の検索より先に、その巻だけを調べる
+    few = bool(books) and len(missing_volumes(books)) <= MAX_VOLUME_SEARCHES
+    if few:
+        books += search_missing(asin, books, status, following=True)
+        books.sort(key=lambda b: (b["number"] or 0, b["asin"]))
+        if not missing_volumes(books):
+            return books, None
     status("国会図書館サーチでシリーズを検索中")
+    failed = False
     try:
         found = series.find_series(asin)
     except Exception as e:
@@ -376,12 +444,16 @@ def find_series(asin, status):
         # 抜けている巻を補えないだけなので、PCのデータの結果は表示する
         print("国会図書館サーチで補えませんでした:", type(e).__name__, e)
         found = []
+        failed = True
     # PCのデータにない巻だけを足す
     numbers = {b["number"] for b in books}
     asins = {b["asin"] for b in books}
     books += [
         b for b in found if b["asin"] not in asins and b["number"] not in numbers
     ]
+    # 回数制限などで断られた直後は、続けて問い合わせない
+    if not failed and not few:
+        books += search_missing(asin, books, status)
     books.sort(key=lambda b: (b["number"] or 0, b["asin"]))
     missing = missing_volumes(books)
     if not missing:

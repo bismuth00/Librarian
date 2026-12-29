@@ -231,6 +231,19 @@ def search_title(title, creator, asin):
     return books
 
 
+def search_volume(title, number):
+    """題名と巻で検索する。関連本が多くて search_title の件数の上限に入らない巻も見つかる"""
+    key = "巻:{}/{}".format(normalize(title), number)
+    cached = load_cache().get(key)
+    if cached:
+        return cached["books"]
+    books = search(title="{} {}".format(title, number), mediatype="books", cnt=50)
+    books = [b for b in books if b["number"] == number]
+    # 見つからない巻を毎回調べ直さないよう、空の結果も保存する
+    save_cache(key, books)
+    return books
+
+
 def to_katakana(text):
     return "".join(chr(ord(c) + 0x60) if "ぁ" <= c <= "ゖ" else c for c in text)
 
