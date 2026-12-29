@@ -331,6 +331,93 @@ class CopyableText(ft.Row):
         self.value = value
 
 
+class BookTable(ft.DataTable):
+    """本の一覧。書名の列を、ほかの列が使わない幅いっぱいまで広げる
+
+    columns には表示する列を順に渡す。width を省くと、ウィンドウの幅に合わせて伸び縮みする。
+    入りきらない文字は 2 行で省略し、ツールチップで見せる。selectable にすると省略や縦の
+    中央揃えが効かないので、文字を選択させたいときは、テーブルごと ft.SelectionArea に入れる。
+    """
+
+    LABELS = {
+        "number": "",
+        "asin": "ASIN",
+        "title": "書名",
+        "author": "作者",
+        "category": "カテゴリ",
+    }
+    # 中身の長さがおおよそ決まっている列の幅
+    WIDTHS = {"number": 32, "asin": 116, "category": 120}
+    SPACING = 28
+    MARGIN = 16
+    PAGE_PADDING = 24
+    MIN_TITLE_WIDTH = 200
+
+    def __init__(self, page, columns, width=None):
+        super().__init__(
+            columns=[ft.DataColumn(ft.Text(self.LABELS[c])) for c in columns],
+            column_spacing=self.SPACING,
+            horizontal_margin=self.MARGIN,
+            width=width,
+        )
+        self.names = columns
+        self.fixed_width = width
+        self.widths = self.calc_widths(width or page.width)
+        if width is None:
+            # イベントの受け手は 1 つしか持てないので、先に登録された処理も呼ぶ
+            previous = page.on_resized
+
+            def resized(e):
+                if previous:
+                    previous(e)
+                self.fit(e.width)
+
+            page.on_resized = resized
+
+    def calc_widths(self, total):
+        if self.fixed_width is None:
+            total -= self.PAGE_PADDING
+        widths = {c: self.WIDTHS[c] for c in self.names if c in self.WIDTHS}
+        if "author" in self.names:
+            # 作者も長くなりうるので少しだけ広げ、残りはすべて書名に使う
+            widths["author"] = min(max(int(total * 0.14), 140), 240)
+        rest = total - sum(widths.values())
+        rest -= self.SPACING * (len(self.names) - 1) + self.MARGIN * 2
+        widths["title"] = max(int(rest), self.MIN_TITLE_WIDTH)
+        return widths
+
+    def fit(self, page_width):
+        widths = self.calc_widths(page_width)
+        if widths == self.widths:
+            return
+        self.widths = widths
+        for row in self.rows:
+            for name, cell in zip(self.names, row.cells):
+                cell.content.width = widths[name]
+        # 表示されていないタブのテーブルは、開いたときに新しい幅で描かれる
+        if self.page:
+            self.update()
+
+    def create_row(self, book):
+        def content(name):
+            width = self.widths[name]
+            if name == "number":
+                return ft.Text(len(self.rows) + 1, width=width)
+            if name == "asin":
+                cell = CopyableText(book["asin"])
+                cell.width = width
+                return cell
+            return ft.Text(
+                book[name],
+                width=width,
+                max_lines=2,
+                overflow=ft.TextOverflow.ELLIPSIS,
+                tooltip=book[name],
+            )
+
+        return ft.DataRow(cells=[ft.DataCell(content(name)) for name in self.names])
+
+
 def open_error_dialog(page, title):
     dialog = ft.AlertDialog(
         modal=True,

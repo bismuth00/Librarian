@@ -8,12 +8,15 @@ import cv2
 import flet as ft
 
 import isbn_reader
+import util
 
 # 最後に使ったカメラの番号を覚えておくファイル
 SETTINGS_FILE = "camera.json"
 MAX_CAMERAS = 4
 PREVIEW_WIDTH = 640
-PREVIEW_HEIGHT = 480
+PREVIEW_HEIGHT = 360
+TABLE_WIDTH = 1040
+TABLE_HEIGHT = 260
 PREVIEW_INTERVAL = 1 / 15
 
 
@@ -94,7 +97,9 @@ class CameraDialog:
             visible=False,
         )
         self.status = ft.Text("カメラを準備中…", size=16)
-        self.books = ft.ListView(expand=True, spacing=0)
+        self.table = util.BookTable(
+            page, ["number", "asin", "title", "author", "category"], TABLE_WIDTH
+        )
         self.switch_button = ft.TextButton(
             "カメラを切り替え",
             icon=ft.Icons.CAMERASWITCH,
@@ -104,21 +109,23 @@ class CameraDialog:
         self.dialog = ft.AlertDialog(
             modal=True,
             title=ft.Text("カメラで読み取り"),
-            content=ft.Row(
+            content=ft.Column(
                 [
                     ft.Container(
                         self.image,
-                        width=PREVIEW_WIDTH,
+                        width=TABLE_WIDTH,
                         height=PREVIEW_HEIGHT,
                         bgcolor=ft.Colors.BLACK,
+                        border_radius=8,
+                        alignment=ft.alignment.center,
                     ),
+                    self.status,
                     ft.Column(
-                        [self.status, ft.Divider(), self.books],
-                        width=320,
-                        height=PREVIEW_HEIGHT,
+                        [self.table], height=TABLE_HEIGHT, scroll=ft.ScrollMode.AUTO
                     ),
                 ],
                 tight=True,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             ),
             actions=[self.switch_button, self.close_button],
         )
@@ -235,14 +242,8 @@ class CameraDialog:
             winsound.MessageBeep()
             self.set_status("{} の情報を取得中…".format(isbn))
             book = self.on_isbn(isbn)
-            self.books.controls.insert(
-                0,
-                ft.ListTile(
-                    title=ft.Text(book["title"]),
-                    subtitle=ft.Text("{}\n{}".format(book["category"], isbn)),
-                ),
-            )
-            self.books.update()
+            self.table.rows.insert(0, self.table.create_row(book))
+            self.table.update()
             self.set_status(
                 "{} 冊読み取りました。次の本をかざしてください".format(len(self.seen))
             )

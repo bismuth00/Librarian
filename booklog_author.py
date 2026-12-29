@@ -29,36 +29,12 @@ class BooklogAuthor(ft.Column):
         }
 
     def build(self):
-        self.table = ft.DataTable(
-            columns=[
-                ft.DataColumn(ft.Text("作者")),
-                ft.DataColumn(ft.Text("書名")),
-                ft.DataColumn(ft.Text("ASIN")),
-                ft.DataColumn(ft.Text("カテゴリ")),
-            ],
-        )
+        self.table = util.BookTable(self.page, ["author", "title", "asin", "category"])
         self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
         def append(book):
-            authors = "、".join(book["authors"])
             self.table.rows.append(
-                ft.DataRow(
-                    cells=[
-                        # 作者の多い本で表が画面からはみ出さないようにする
-                        ft.DataCell(
-                            ft.Text(
-                                authors,
-                                width=240,
-                                max_lines=2,
-                                overflow=ft.TextOverflow.ELLIPSIS,
-                                tooltip=authors,
-                            )
-                        ),
-                        ft.DataCell(ft.Text(book["title"], selectable=True)),
-                        ft.DataCell(util.CopyableText(book["asin"])),
-                        ft.DataCell(ft.Text(book["category"], selectable=True)),
-                    ]
-                )
+                self.table.create_row({**book, "author": "、".join(book["authors"])})
             )
 
         def submit():
@@ -133,7 +109,7 @@ class BooklogAuthor(ft.Column):
                 ft.Divider(),
                 self.summary,
                 ft.Column(
-                    controls=[self.table],
+                    controls=[ft.SelectionArea(self.table)],
                     scroll=ft.ScrollMode.AUTO,
                     expand=True,
                     horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
