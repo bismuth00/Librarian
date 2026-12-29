@@ -292,9 +292,15 @@ def find_books_by_name(name, shelf):
 
 
 def find_books(seed, shelf):
-    """seed と同じ作者の本を、作者、題名、巻の順に返す"""
+    """seed の作者名と、同じ作者の本を返す。本は作者、題名、巻の順に並べる"""
     others = [b for b in shelf if b["asin"] != seed["asin"]]
     authors = complete_authors([seed] + others)
     order = [author_key(a) for a in seed["authors"]]
     order += sorted(authors[seed["asin"]] - set(order))
-    return sort_books(shelf, authors, order)
+    # ほかの巻から補った作者も、本に登録されている表記で返す
+    names = {}
+    for book in [seed] + others:
+        for name in book["authors"]:
+            names.setdefault(author_key(name), name)
+    found = sort_books(shelf, authors, order)
+    return [names[key] for key in dict.fromkeys(order)], found

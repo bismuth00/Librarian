@@ -61,8 +61,8 @@ class BooklogAuthor(ft.Column):
                         if not seed["authors"]:
                             error = "この本には作者が登録されていません"
                             return
-                        found = author.find_books(seed, shelf)
-                        condition = "「{}」と同じ作者".format(seed["title"])
+                        names, found = author.find_books(seed, shelf)
+                        condition = "作者名「{}」".format("、".join(names))
                     else:
                         found = author.find_books_by_name(name, shelf)
                         if not found:
