@@ -1,20 +1,40 @@
 """ブクログの本棚から、同じ作者の本を探す"""
 
+import json
+import os
 import re
 import time
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import series
+import util
 
 # 同じ作者でも本によって字体が違うことがある
 VARIANTS = str.maketrans("髙﨑澤濱邊邉齋齊廣眞櫻國", "高崎沢浜辺辺斎斉広真桜国")
 
+CACHE_FILE = "shelf_cache.json"
+# 保存する内容を変えたら増やす。古い保存内容は使わずに読み込み直す
+CACHE_VERSION = 1
+UNSET = "none"
+PAGE_SIZE = 24
+CHUNK = 12
+SORTS = ("sort_desc", "sort_asc", "release_desc", "release_asc")
+
 FETCH = """
-const done = arguments[arguments.length - 1];
-fetch(arguments[0])
-    .then(async r => done([r.status, r.ok ? await r.json() : null]))
-    .catch(() => done([0, null]));
+const [urls, done] = arguments;
+const queue = urls.map((url, i) => [url, i]);
+const results = urls.map(() => [0, null]);
+async function worker() {
+    while (queue.length) {
+        const [url, i] = queue.shift();
+        try {
+            const r = await fetch(url);
+            results[i] = [r.status, r.ok ? await r.json() : null];
+        } catch (e) {}
+    }
+}
+Promise.all(Array.from({length: 4}, worker)).then(() => done(results));
 """
 
 
@@ -42,85 +62,187 @@ def split_title(title):
     return series.normalize(name), int(volume or 0)
 
 
-def fetch_page(driver, username, page, sort="sort_desc", retry=2):
-    status, data = driver.execute_async_script(
-        FETCH,
-        "/users/{}?display=card&sort={}&page={}&json=true".format(username, sort, page),
-    )
-    if status != 200:
-        if retry > 0:
-            time.sleep(3)
-            return fetch_page(driver, username, page, sort, retry - 1)
-        raise RuntimeError("本棚を取得できませんでした({})".format(status))
+def fetch_pages(driver, urls, retry=2):
+    """本棚のページをまとめて読み込む。失敗したページは、少し待ってやり直す"""
+    results = driver.execute_async_script(FETCH, urls)
+    failed = [i for i, (status, _) in enumerate(results) if status != 200]
+    if failed:
+        if retry == 0:
+            raise RuntimeError(
+                "本棚を取得できませんでした({})".format(results[failed[0]][0])
+            )
+        time.sleep(3)
+        pages = fetch_pages(driver, [urls[i] for i in failed], retry - 1)
+        for i, page in zip(failed, pages):
+            results[i] = 200, page
+    pages = [page for _, page in results]
     # ログインが切れていると、非公開の本が黙って抜ける
-    if not data.get("login"):
+    if not all(page.get("login") for page in pages):
         raise RuntimeError("ブクログのログインが切れています")
-    return data
+    return pages
 
 
 def to_book(data):
     item = data.get("item") or {}
+    category = str(data["category_id"])
     return {
         "asin": data["id"],
         "title": data["title"],
         "authors": split_authors(item.get("authors") or []),
-        "category": data["category_name"] or "未設定",
+        "category_id": UNSET if category == "0" else category,
     }
 
 
 class Shelf:
-    """本棚の全冊。一度読み込んだら、本棚が変わるまで使い回す"""
+    """本棚の全冊。PC に保存しておき、ブクログ側で変わった書棚だけを読み込み直す"""
 
     def __init__(self, driver, username):
         self.driver = driver
         self.username = username
-        self.state = None
-        self.books = []
+        self.names = {}
+        self.books = self.read_cache()
         self.missing = 0
+
+    def read_cache(self):
+        try:
+            with open(CACHE_FILE, "r", encoding="utf-8") as f:
+                cache = json.load(f)
+            if (cache["version"], cache["username"]) == (CACHE_VERSION, self.username):
+                return cache["books"]
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        return {}
+
+    def save_cache(self):
+        cache = {
+            "version": CACHE_VERSION,
+            "username": self.username,
+            "books": self.books,
+        }
+        try:
+            # 書き込みの途中で終了しても、前に保存した内容が壊れないようにする
+            with open(CACHE_FILE + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(cache, f, ensure_ascii=False)
+            os.replace(CACHE_FILE + ".tmp", CACHE_FILE)
+        except OSError as e:
+            print("本棚を保存できませんでした:", e)
+
+    def fetch(self, pages):
+        """(書棚, 並び順, ページ) のリストを読み込む"""
+        return fetch_pages(
+            self.driver,
+            [
+                "/users/{}?display=card&category_id={}&sort={}&page={}&json=true".format(
+                    self.username, *page
+                )
+                for page in pages
+            ],
+        )
+
+    def read_categories(self, counts, progress):
+        """書棚ごとの冊数を受け取り、その書棚にある本を返す"""
+        found = {category: {} for category in counts}
+        total = sum(counts.values())
+        # 同時に登録した本は並び順が定まらず、ページの境目で重複と抜けが起きる。
+        # 冊数が足りない書棚は、並び順を変えると境目がずれるので、読み直して補う
+        for sort in SORTS:
+            pages = [
+                (category, sort, page + 1)
+                for category, count in counts.items()
+                if len(found[category]) < count
+                for page in range(-(-count // PAGE_SIZE))
+            ]
+            for i in range(0, len(pages), CHUNK):
+                chunk = pages[i : i + CHUNK]
+                for (category, _, _), data in zip(chunk, self.fetch(chunk)):
+                    for book in map(to_book, data["books"]):
+                        if book["category_id"] == category:
+                            found[category][book["asin"]] = book
+                progress(min(sum(map(len, found.values())), total), total)
+        return {asin: b for books in found.values() for asin, b in books.items()}
 
     def load(self, progress):
         self.driver.set_script_timeout(60)
         self.driver.get("https://booklog.jp/users/{}".format(self.username))
-        data = fetch_page(self.driver, self.username, 1)
-        # 冊数か先頭の本が変わっていたら、登録や書棚変更があったとみなす
+        data = self.fetch([("all", SORTS[0], 1)])[0]
+        self.names = {key: c["name"] for key, c in data["categories"].items()}
         counts = {key: int(c["num"]) for key, c in data["categories"].items()}
-        state = counts, [to_book(b) for b in data["books"]]
-        if state == self.state:
-            return self.books
 
-        total = sum(counts.values())
-        size = len(data["books"])
-        books = {}
-        repeated = []
-        index = 0
-        page = 1
-        while data["books"]:
-            for b in data["books"]:
-                if b["id"] in books:
-                    repeated.append(index)
-                books[b["id"]] = to_book(b)
-                index += 1
-            progress(min(len(books), total), total)
-            page += 1
-            data = fetch_page(self.driver, self.username, page)
-
-        # 同時に登録した本は並び順が定まらず、ページの境目で重複と抜けが起きる。
-        # 逆順ではページの境目がずれるので、重複した場所の近くを逆順で読んで補う
-        pages = {
-            (total - 1 - i + shift) // size + 1
-            for i in repeated
-            for shift in (-size // 2, 0, size // 2)
-        }
-        for page in sorted(p for p in pages if p > 0):
-            if len(books) >= total:
+        books = dict(self.books)
+        # 登録と削除が同じ数だけあると冊数では分からないので、新しい本は中身も比べる
+        changed = set()
+        for book in map(to_book, data["books"]):
+            if books.get(book["asin"]) != book:
+                changed.add(book["category_id"])
+        done = set()
+        while True:
+            local = Counter(b["category_id"] for b in books.values())
+            changed |= {k for k in {*counts, *local} if counts.get(k, 0) != local[k]}
+            changed -= done
+            if not changed:
+                changed = self.find_moved(self.books.keys() - books.keys()) - done
+            if not changed:
                 break
-            data = fetch_page(self.driver, self.username, page, "sort_asc")
-            books.update((b["id"], to_book(b)) for b in data["books"])
-        self.missing = max(total - len(books), 0)
-        # 抜けがあれば、次の検索で読み込み直す
-        self.state = None if self.missing else state
-        self.books = list(books.values())
-        return self.books
+            # 移動元と移動先の両方を読み直すと、別の書棚の冊数が合わなくなることが
+            # あるので、すべての書棚の冊数が合うまで繰り返す
+            books = {k: b for k, b in books.items() if b["category_id"] not in changed}
+            books |= self.read_categories(
+                {k: counts[k] for k in sorted(changed) if counts.get(k)}, progress
+            )
+            done |= changed
+        self.missing = sum(max(n - local[key], 0) for key, n in counts.items())
+        if books != self.books:
+            self.books = books
+            self.save_cache()
+        return self.get_books()
+
+    def find_moved(self, asins):
+        """読み直した書棚から消えた本のうち、別の書棚に移っていた本の書棚を返す
+
+        移動先でも別の本が減っていると、冊数だけでは移動先が変わったと分からないため。
+        """
+        ids = {name: key for key, name in self.names.items()}
+        latest = self.get_categories(sorted(asins), lambda *_: None)
+        return {ids[name] for name in latest.values() if name in ids}
+
+    def get_categories(self, asins, progress):
+        latest = {}
+        for i in range(0, len(asins), PAGE_SIZE):
+            progress(i, len(asins))
+            latest |= util.get_registered_categories(
+                self.driver, asins[i : i + PAGE_SIZE]
+            )
+        return latest
+
+    def get_books(self):
+        return [
+            {**b, "category": self.names.get(b["category_id"], "")}
+            for b in self.books.values()
+        ]
+
+    def refresh(self, books, progress):
+        """本の今のカテゴリをブクログで確かめ、本棚から消えた本を除いて返す
+
+        本の入れ替えなどで冊数が変わらないと、load では変更に気づけないため。
+        """
+        ids = {name: key for key, name in self.names.items()}
+        latest = self.get_categories([b["asin"] for b in books], progress)
+        result = []
+        updated = False
+        for book in books:
+            # 確かめられなかった本は、保存した内容のまま表示する
+            name = latest.get(book["asin"]) or book["category"]
+            if name != book["category"]:
+                updated = True
+                if name in ids:
+                    self.books[book["asin"]]["category_id"] = ids[name]
+                else:
+                    self.books.pop(book["asin"], None)
+            if name != util.UNREGISTERED:
+                result.append({**book, "category": name})
+        if updated:
+            self.save_cache()
+        return result
 
 
 def complete_authors(books):

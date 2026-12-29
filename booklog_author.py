@@ -91,7 +91,12 @@ class BooklogAuthor(ft.Column):
                     if not seed["authors"]:
                         error = "この本には作者が登録されていません"
                         return
-                    books = author.find_books(seed, shelf)
+                    books = self.shelf.refresh(
+                        author.find_books(seed, shelf),
+                        lambda current, total: wait.progress(
+                            "冊のカテゴリを確認しました", current, total
+                        ),
+                    )
                     self.table.rows.clear()
                     for book in books:
                         append(book)
