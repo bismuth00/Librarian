@@ -1,165 +1,248 @@
-import cv2
-from PIL import Image
-import re
-import pyocr
-import pyocr.builders
+import base64
+import json
+import threading
 import time
-import sys
+import winsound
+
+import cv2
+import flet as ft
+
+import isbn_reader
+
+# 最後に使ったカメラの番号を覚えておくファイル
+SETTINGS_FILE = "camera.json"
+MAX_CAMERAS = 4
+PREVIEW_WIDTH = 640
+PREVIEW_HEIGHT = 480
+PREVIEW_INTERVAL = 1 / 15
 
 
-def is_window_visible(winname):
+def load_camera_index():
     try:
-        ret = cv2.getWindowProperty(winname, cv2.WND_PROP_VISIBLE)
-        if ret == -1:
-            raise False
-        return bool(ret)
-    except cv2.error:
-        return False
+        with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+            return int(json.load(f)["index"]) % MAX_CAMERAS
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
 
 
-def test_pyocr(e):
-    pyocr.tesseract.TESSERACT_CMD = r"C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
-    tools = pyocr.get_available_tools()
-    if len(tools) == 0:
-        print("No OCR tool found")
-        sys.exit(1)
-    tool = tools[0]
+def save_camera_index(index):
+    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+        json.dump({"index": index}, f)
 
-    capture = cv2.VideoCapture(0)
-    width = capture.get(cv2.CAP_PROP_FRAME_WIDTH)
-    height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT)
-    print(f"元の解像度: {width}x{height}")
-    if height > width:
-        capture.set(cv2.CAP_PROP_FRAME_WIDTH, 720)
-        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 1280)
-        capture.set(cv2.CAP_PROP_FRAME_WIDTH, 720)
-        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 1280)
-    else:
-        capture.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-    width = capture.get(cv2.CAP_PROP_FRAME_WIDTH)
-    height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT)
-    print(f"実際の解像度: {width}x{height}")
 
-    if height > width:
-        center_x, center_y = int(width // 2), int(height // 3)
-        roi_size_x = int(width // 1.2)
-        roi_size_y = roi_size_x // 4
-    else:
-        center_x, center_y = int(width // 2), int(height // 2)
-        roi_size_x = int(width // 2)
-        roi_size_y = roi_size_x // 4
+def open_capture(start):
+    """start 番から順に、映像の届くカメラを探す。(カメラ, 番号) を返し、なければ (None, start)"""
+    for offset in range(MAX_CAMERAS):
+        index = (start + offset) % MAX_CAMERAS
+        capture = cv2.VideoCapture(index, cv2.CAP_DSHOW)
+        if capture.isOpened():
+            width = capture.get(cv2.CAP_PROP_FRAME_WIDTH)
+            height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT)
+            # 細い線まで写るよう高い解像度にする。スマートフォンなど縦長のカメラもある
+            size = (1080, 1920) if height > width else (1920, 1080)
+            # 無圧縮のままだと、高い解像度ではコマ数が大きく落ちる
+            capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter.fourcc(*"MJPG"))
+            capture.set(cv2.CAP_PROP_FRAME_WIDTH, size[0])
+            capture.set(cv2.CAP_PROP_FRAME_HEIGHT, size[1])
+            if capture.read()[0]:
+                return capture, index
+        capture.release()
+    return None, start
 
-    roi_default = (
-        (center_x - roi_size_x // 2, center_y - roi_size_y // 2),
-        (center_x + roi_size_x // 2, center_y + roi_size_y // 2),
-    )
-    roi_detect = roi_default
-    detect_isbn = ""
-    detect_count = 0
-    missing_count = 0
-    detect = False
 
-    while True:
-        ret, frame = capture.read()
-        if not ret:
-            break
+def encode_preview(frame):
+    """表示用に縮小し、文字認識の範囲を枠で示した JPEG を base64 で返す"""
+    h, w = frame.shape[:2]
+    scale = min(PREVIEW_WIDTH / w, PREVIEW_HEIGHT / h)
+    view = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    h, w = view.shape[:2]
+    dx = int(w * (1 - isbn_reader.TEXT_AREA[0]) / 2)
+    dy = int(h * (1 - isbn_reader.TEXT_AREA[1]) / 2)
+    cv2.rectangle(view, (dx, dy), (w - dx, h - dy), (0, 200, 0), 2)
+    _, data = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 75])
+    return base64.b64encode(data).decode()
 
-        processed = frame[
-            roi_detect[0][1] : roi_detect[1][1], roi_detect[0][0] : roi_detect[1][0]
-        ]
 
-        cv2.rectangle(frame, roi_detect[0], roi_detect[1], (0, 255, 0), 2)
-        cv2.rectangle(frame, roi_default[0], roi_default[1], (255, 0, 0), 2)
+class CameraDialog:
+    """カメラに本をかざし、続けて読み取る画面
 
-        if detect:
-            detect = False
-            time.sleep(3)
+    読み取るたびに on_isbn(isbn) を呼び、返ってきた本の情報を一覧に表示する。
+    同じ本は、画面を閉じるまで一度しか読み取らない。
+    """
 
-        processed = cv2.cvtColor(processed, cv2.COLOR_BGR2GRAY)
+    def __init__(self, page, on_isbn):
+        self.page = page
+        self.on_isbn = on_isbn
+        self.stopping = threading.Event()
+        self.switching = threading.Event()
+        # 撮影と読み取りを別のスレッドで行い、最新の 1 コマだけを受け渡す
+        self.frame_ready = threading.Condition()
+        self.frame = None
+        self.frame_number = 0
+        self.barcode_seen = 0.0
+        self.reading = threading.Lock()
+        self.seen = set()
+        self.threads = []
 
-        txt = tool.image_to_string(
-            Image.fromarray(processed),
-            lang="jpn+eng",
-            builder=pyocr.builders.WordBoxBuilder(tesseract_layout=6),
+        self.image = ft.Image(
+            src_base64=None,
+            src="",
+            width=PREVIEW_WIDTH,
+            height=PREVIEW_HEIGHT,
+            fit=ft.ImageFit.CONTAIN,
+            gapless_playback=True,
+            visible=False,
+        )
+        self.status = ft.Text("カメラを準備中…", size=16)
+        self.books = ft.ListView(expand=True, spacing=0)
+        self.switch_button = ft.TextButton(
+            "カメラを切り替え",
+            icon=ft.Icons.CAMERASWITCH,
+            on_click=lambda _: self.switch(),
+        )
+        self.close_button = ft.FilledButton("閉じる", on_click=lambda _: self.close())
+        self.dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("カメラで読み取り"),
+            content=ft.Row(
+                [
+                    ft.Container(
+                        self.image,
+                        width=PREVIEW_WIDTH,
+                        height=PREVIEW_HEIGHT,
+                        bgcolor=ft.Colors.BLACK,
+                    ),
+                    ft.Column(
+                        [self.status, ft.Divider(), self.books],
+                        width=320,
+                        height=PREVIEW_HEIGHT,
+                    ),
+                ],
+                tight=True,
+            ),
+            actions=[self.switch_button, self.close_button],
         )
 
-        position = None
-        for box in txt:
-            m = re.search(r"([-\.0-9 ]{9,17})", box.content)
-            if not m:
+    def open(self):
+        self.page.open(self.dialog)
+        targets = [self.capture_loop, self.barcode_loop]
+        if isbn_reader.can_read_text():
+            targets.append(self.text_loop)
+        self.threads = [threading.Thread(target=t, daemon=True) for t in targets]
+        for thread in self.threads:
+            thread.start()
+
+    def close(self):
+        self.close_button.disabled = True
+        self.switch_button.disabled = True
+        self.status.value = "終了しています…"
+        self.dialog.update()
+        self.stopping.set()
+        # 本の情報の取得中にほかの画面を操作されないよう、終わるのを待ってから閉じる
+        for thread in self.threads:
+            thread.join()
+        self.page.close(self.dialog)
+
+    def switch(self):
+        self.set_status("カメラを切り替え中…")
+        self.switching.set()
+
+    def set_status(self, message):
+        if not self.stopping.is_set():
+            self.status.value = message
+            self.status.update()
+
+    def capture_loop(self):
+        index = load_camera_index()
+        capture = None
+        shown = 0.0
+        try:
+            while not self.stopping.is_set():
+                if capture is None or self.switching.is_set():
+                    if self.switching.is_set():
+                        index += 1
+                    if capture:
+                        capture.release()
+                    capture, index = open_capture(index)
+                    if capture is None:
+                        self.switching.clear()
+                        self.set_status(
+                            "カメラを開けません。接続と、ほかのアプリで使っていないかを確認してください"
+                        )
+                        self.stopping.wait(3)
+                        continue
+                    if self.switching.is_set():
+                        self.switching.clear()
+                        save_camera_index(index)
+                    self.set_status("本の裏のバーコードか、ISBN の文字を枠に入れてください")
+                ok, frame = capture.read()
+                if not ok:
+                    # 途中で抜かれたときなど。開き直しを試みる
+                    capture.release()
+                    capture = None
+                    continue
+                with self.frame_ready:
+                    self.frame = frame
+                    self.frame_number += 1
+                    self.frame_ready.notify_all()
+                if time.monotonic() - shown >= PREVIEW_INTERVAL:
+                    shown = time.monotonic()
+                    self.image.src_base64 = encode_preview(frame)
+                    self.image.visible = True
+                    self.image.update()
+        finally:
+            if capture:
+                capture.release()
+
+    def frames(self):
+        """読み取りが追いつかない分は飛ばしながら、新しいコマを白黒にして順に返す"""
+        number = 0
+        while not self.stopping.is_set():
+            with self.frame_ready:
+                if self.frame_number == number:
+                    self.frame_ready.wait(0.2)
+                    continue
+                number = self.frame_number
+                frame = self.frame
+            yield cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+    def barcode_loop(self):
+        detector = cv2.barcode.BarcodeDetector()
+        votes = isbn_reader.barcode_votes()
+        for gray in self.frames():
+            isbn = isbn_reader.read_barcode(gray, detector)
+            if isbn:
+                self.barcode_seen = time.monotonic()
+            if votes.add(isbn):
+                self.accept(isbn)
+
+    def text_loop(self):
+        votes = isbn_reader.text_votes()
+        for gray in self.frames():
+            # バーコードが読めている間は、重い文字認識をしない
+            if time.monotonic() - self.barcode_seen < 1:
+                self.stopping.wait(0.1)
                 continue
-            t = m.group(1).translate(
-                str.maketrans({"-": None, ".": None, "}": "1", "{": "1"})
+            isbn = isbn_reader.read_text(gray)
+            if votes.add(isbn):
+                self.accept(isbn)
+
+    def accept(self, isbn):
+        with self.reading:
+            if isbn in self.seen or self.stopping.is_set():
+                return
+            self.seen.add(isbn)
+            winsound.MessageBeep()
+            self.set_status("{} の情報を取得中…".format(isbn))
+            book = self.on_isbn(isbn)
+            self.books.controls.insert(
+                0,
+                ft.ListTile(
+                    title=ft.Text(book["title"]),
+                    subtitle=ft.Text("{}\n{}".format(book["category"], isbn)),
+                ),
             )
-            if t[0:3] != "978":
-                continue
-            position = box.position
-            cv2.rectangle(processed, position[0], position[1], (255, 0, 0), 1)
-
-            print("text:", box.content)
-            if len(t) != 13:
-                continue
-            if detect_isbn == t:
-                detect_count += 1
-            else:
-                detect_isbn = t
-                detect_count = 1
-            print("isbn:", t, "count:", detect_count, "position:", position)
-            if detect_count > 2:
-                size, _ = cv2.getTextSize(detect_isbn, cv2.FONT_HERSHEY_SIMPLEX, 1, 4)
-                scale = width / size[0]
-                cv2.putText(
-                    frame,
-                    detect_isbn,
-                    (roi_detect[0][0], roi_detect[0][1]),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    scale,
-                    (0, 0, 0),
-                    8,
-                )
-                cv2.putText(
-                    frame,
-                    detect_isbn,
-                    (roi_detect[0][0], roi_detect[0][1]),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    scale,
-                    (255, 255, 255),
-                    2,
-                )
-                print("発見されたISBN:", detect_isbn)
-                if e:
-                    e(detect_isbn)
-                roi_detect = roi_default
-                missing_count = 0
-                detect_count = 0
-                detect_isbn = ""
-                detect = True
-                break
-
-        if position:
-            width = position[1][0] - position[0][0]
-            height = position[1][1] - position[0][1]
-            center_x = roi_detect[0][0] + position[0][0] + width // 2
-            center_y = roi_detect[0][1] + position[0][1] + height // 2
-            width = int(width * 1.5)
-            height = int(height * 2)
-            roi_detect = (
-                (center_x - width // 2, center_y - height // 2),
-                (center_x + width // 2, center_y + height // 2),
+            self.books.update()
+            self.set_status(
+                "{} 冊読み取りました。次の本をかざしてください".format(len(self.seen))
             )
-        elif (missing_count := missing_count + 1) > 5:
-            roi_detect = roi_default
-            missing_count = 0
-
-        cv2.imshow("Capture", frame)
-
-        if cv2.waitKey(1) & 0xFF == ord("q") or not is_window_visible("Capture"):
-            capture.release()
-            break
-
-    cv2.destroyAllWindows()
-
-
-if __name__ == "__main__":
-    test_pyocr(None)

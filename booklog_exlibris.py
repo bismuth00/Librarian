@@ -23,53 +23,55 @@ class BooklogExlibris(ft.Column):
             ],
         )
 
-        def submit(control):
-            def process(asin):
-                if not re.match(r"^[0-9X]+$", asin):
-                    return None
-                if not util.verify_asin(asin):
-                    return {
-                        "asin": asin,
-                        "title": "不正な入力",
-                        "author": "",
-                        "category": "",
-                    }
-                try:
-                    return util.get_book_info(self.driver, asin)
-                except:
-                    return {
-                        "asin": asin,
-                        "title": "エラー",
-                        "author": "",
-                        "category": "",
-                    }
+        def lookup(asin):
+            if not re.match(r"^[0-9X]+$", asin):
+                return None
+            if not util.verify_asin(asin):
+                return {
+                    "asin": asin,
+                    "title": "不正な入力",
+                    "author": "",
+                    "category": "",
+                }
+            try:
+                return util.get_book_info(self.driver, asin)
+            except:
+                return {
+                    "asin": asin,
+                    "title": "エラー",
+                    "author": "",
+                    "category": "",
+                }
 
+        def add_row(book):
+            self.table.rows.insert(
+                0,
+                ft.DataRow(
+                    cells=[
+                        ft.DataCell(ft.Text(len(self.table.rows) + 1, selectable=True)),
+                        ft.DataCell(util.CopyableText(book["asin"])),
+                        ft.DataCell(ft.Text(book["title"], selectable=True)),
+                        ft.DataCell(ft.Text(book["author"], selectable=True)),
+                        ft.DataCell(ft.Text(book["category"], selectable=True)),
+                    ]
+                ),
+            )
+
+        def submit(control):
             with util.OpenWaitDialog(self.page, "書籍情報取得中…") as wait:
-                for result in util.process_text(process, control.value, wait):
+                for result in util.process_text(lookup, control.value, wait):
                     if not is_successful(result):
                         continue
-                    book = result.unwrap()
-                    self.table.rows.insert(
-                        0,
-                        ft.DataRow(
-                            cells=[
-                                ft.DataCell(
-                                    ft.Text(len(self.table.rows) + 1, selectable=True)
-                                ),
-                                ft.DataCell(util.CopyableText(book["asin"])),
-                                ft.DataCell(ft.Text(book["title"], selectable=True)),
-                                ft.DataCell(ft.Text(book["author"], selectable=True)),
-                                ft.DataCell(ft.Text(book["category"], selectable=True)),
-                            ]
-                        ),
-                    )
+                    add_row(result.unwrap())
                 control.value = ""
                 control.focus()
                 self.page.update()
 
         def proc_camera(isbn):
-            self.text.value += isbn
-            submit(self.text)
+            book = lookup(util.isbn_to_asin(isbn))
+            add_row(book)
+            self.table.update()
+            return book
 
         def clear():
             self.table.rows.clear()
@@ -102,8 +104,10 @@ class BooklogExlibris(ft.Column):
                         ft.FilledButton(
                             "カメラ",
                             col=1,
-                            icon=ft.Icons.COPY,
-                            on_click=lambda _: camera.test_pyocr(proc_camera),
+                            icon=ft.Icons.PHOTO_CAMERA,
+                            on_click=lambda _: camera.CameraDialog(
+                                self.page, proc_camera
+                            ).open(),
                         ),
                         ft.FilledButton(
                             "コピー",
