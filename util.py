@@ -146,6 +146,45 @@ def get_book_info(driver, asin):
     }
 
 
+FETCH_CATEGORIES = """
+const done = arguments[arguments.length - 1];
+const asins = [...arguments[0]];
+const result = {};
+async function fetchCategory(asin, retry) {
+    try {
+        const r = await fetch('/edit/1/' + asin);
+        if (r.url.includes('/login')) return null;
+        // ブクログにない本は登録もできない
+        if (r.status === 404) return '未登録';
+        if (r.ok) {
+            const page = new DOMParser().parseFromString(await r.text(), 'text/html');
+            const select = page.querySelector('[name=category_id]');
+            return select ? select.options[select.selectedIndex].text.trim() : '未登録';
+        }
+    } catch (e) {}
+    return retry > 0 ? fetchCategory(asin, retry - 1) : null;
+}
+async function worker() {
+    while (asins.length) {
+        const asin = asins.shift();
+        result[asin] = await fetchCategory(asin, 1);
+    }
+}
+Promise.all(Array.from({length: 6}, worker)).then(() => done(result));
+"""
+
+
+def get_registered_categories(driver, asins):
+    """ASIN ごとのカテゴリをまとめて調べる。未登録の本は「未登録」、失敗した本は None になる
+
+    1 冊ずつ画面を開くと時間がかかるので、数冊ずつ同時に読み込む。
+    """
+    if not driver.current_url.startswith("https://booklog.jp/"):
+        driver.get("https://booklog.jp/home")
+    driver.set_script_timeout(60)
+    return driver.execute_async_script(FETCH_CATEGORIES, asins)
+
+
 def get_book_categories(driver, config):
     driver.get("https://booklog.jp/users/{}".format(config["username"]))
     driver.find_element(By.CLASS_NAME, "shelf-header-menu-category-modal").click()

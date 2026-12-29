@@ -1,15 +1,22 @@
 """国立国会図書館サーチを使って、本のシリーズの全巻を調べる"""
 
+import json
 import re
+import threading
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 import util
 
 API_URL = "https://ndlsearch.ndl.go.jp/api/opensearch"
+OPENBD_URL = "https://api.openbd.jp/v1/get"
+CACHE_FILE = "series_cache.json"
+CACHE_SECONDS = 7 * 24 * 60 * 60
+CACHE_LOCK = threading.Lock()
 DC = "{http://purl.org/dc/elements/1.1/}"
 DCNDL = "{http://ndl.go.jp/dcndl/terms/}"
 KANJI_DIGITS = {c: i for i, c in enumerate("〇一二三四五六七八九")}
@@ -164,9 +171,79 @@ def select_edition(seed, books):
     return selected
 
 
+def load_cache():
+    try:
+        with open(CACHE_FILE, "r", encoding="utf-8") as f:
+            cache = json.load(f)
+        limit = time.time() - CACHE_SECONDS
+        return {k: v for k, v in cache.items() if v["time"] > limit}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {}
+
+
+def save_cache(key, books):
+    with CACHE_LOCK:
+        cache = load_cache()
+        cache[key] = {"time": time.time(), "books": books}
+        try:
+            with open(CACHE_FILE, "w", encoding="utf-8") as f:
+                json.dump(cache, f, ensure_ascii=False)
+        except OSError as e:
+            print("シリーズ検索の結果を保存できませんでした:", e)
+
+
+def search_title(title, creator, asin):
+    """題名と作者で検索する。国会図書館サーチは遅いので、結果をしばらく使い回す"""
+    key = "{}/{}".format(normalize(title), normalize(creator))
+    cached = load_cache().get(key)
+    # 検索した本が入っていなければ、保存したあとに出た巻かもしれないので調べ直す
+    if cached and any(b["asin"] == asin for b in cached["books"]):
+        return cached["books"]
+    params = {"title": title, "mediatype": "books", "cnt": 500}
+    if creator:
+        params["creator"] = creator
+    books = search(**params)
+    if books:
+        save_cache(key, books)
+    return books
+
+
+def guess_title(asin):
+    """openBD から題名と作者を調べる。分からなければ None を返す
+
+    国会図書館サーチを ISBN で引くと数秒から数十秒かかるが、openBD はすぐに返る。
+    """
+    try:
+        response = requests.get(OPENBD_URL, params={"isbn": asin}, timeout=10)
+        response.raise_for_status()
+        book = response.json()[0]
+        if not book:
+            return None
+        title = unicodedata.normalize("NFKC", book["summary"]["title"])
+        contributors = book["onix"]["DescriptiveDetail"].get("Contributor") or []
+        creator = contributors[0]["PersonName"]["content"] if contributors else ""
+    except (requests.RequestException, ValueError, KeyError, IndexError, TypeError):
+        return None
+    title = re.sub(
+        r"[\s.]+(第|巻|vol(ume)?\.?)?\s*([0-9]{1,3}|[一二三四五六七八九十百]+|[上中下前後])"
+        r"\s*巻?(\s*\(.*)?$",
+        "",
+        title,
+        flags=re.IGNORECASE,
+    )
+    names = split_title(split_volume(title)[0])[0]
+    return (names[0], creator_name(creator)) if names else None
+
+
 def find_series(asin):
     """ASIN の本と同じシリーズの本を巻の順に返す。本が見つからなければ空のリストを返す"""
-    seeds = [b for b in search(isbn=asin, cnt=20) if b["asin"] == asin]
+    guess = guess_title(asin)
+    found = search_title(*guess, asin) if guess else []
+    seeds = [b for b in found if b["asin"] == asin]
+    if not seeds:
+        # 題名で見つからなければ、時間はかかるが ISBN で調べる
+        guess = None
+        seeds = [b for b in search(isbn=asin, cnt=20) if b["asin"] == asin]
     if not seeds:
         return []
     # 同じ本が複数の図書館から登録されていることがあるので、情報の多いものを使う
@@ -176,21 +253,26 @@ def find_series(asin):
 
     keys = set().union(*(title_keys(b["title"]) for b in seeds))
     creators = Counter(creator_name(b["creator"]) for b in seeds if b["creator"])
+    creator = creators.most_common(1)[0][0] if creators else ""
+    titles = {normalize(t): t for b in seeds for t in split_title(b["title"])[0]}
+    if guess:
+        titles.pop(normalize(guess[0]), None)
+        keys.add(normalize(guess[0]))
+    else:
+        found = []
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for books in pool.map(
+            lambda title: search_title(title, creator, asin), titles.values()
+        ):
+            found = found + books
+
     books = {asin: seed}
-    searched = set()
-    for title in [t for b in seeds for t in split_title(b["title"])[0]]:
-        if normalize(title) in searched:
+    for book in found:
+        if book["number"] is None or not title_keys(book["title"]) & keys:
             continue
-        searched.add(normalize(title))
-        params = {"title": title, "mediatype": "books", "cnt": 500}
-        if creators:
-            params["creator"] = creators.most_common(1)[0][0]
-        for book in search(**params):
-            if book["number"] is None or not title_keys(book["title"]) & keys:
-                continue
-            known = books.setdefault(book["asin"], book)
-            if known is not seed and not known["label"] and book["label"]:
-                books[book["asin"]] = book
+        known = books.setdefault(book["asin"], book)
+        if known is not seed and not known["label"] and book["label"]:
+            books[book["asin"]] = book
     return sorted(
         select_edition(seed, list(books.values())),
         key=lambda b: (b["number"], b["asin"]),
