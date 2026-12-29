@@ -384,7 +384,7 @@ class BookTable(ft.DataTable):
     # 中身の長さがおおよそ決まっている列の幅
     WIDTHS = {
         "number": 32,
-        "volume": 64,
+        "volume": 88,
         "asin": 116,
         "category": 120,
         "count": 48,
