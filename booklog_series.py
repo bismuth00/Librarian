@@ -1,4 +1,5 @@
 import flet as ft
+import manga_db
 import series
 import util
 
@@ -54,18 +55,16 @@ class BooklogSeries(ft.Column):
                             if name:
                                 error = "書名か ISBN、ASIN を入力してください"
                             return
-                        wait.status("国会図書館サーチで書名を検索中")
-                        candidates = series.find_candidates(name)
+                        candidates = manga_db.find_candidates(name, wait.status)
                         if not candidates:
                             error = "「{}」が見つかりませんでした".format(name)
                             return
                         if len(candidates) > 1:
                             return candidates
                         asin = candidates[0][0]["asin"]
-                    wait.status("国会図書館サーチでシリーズを検索中")
-                    books = series.find_series(asin)
+                    books, note = manga_db.find_series(asin, wait.status)
                     if not books:
-                        error = "国会図書館サーチで本が見つかりませんでした"
+                        error = "本が見つかりませんでした"
                         return
                     self.table.rows.clear()
                     owned = 0
@@ -88,6 +87,8 @@ class BooklogSeries(ft.Column):
                         len(books) - owned - failed,
                         " / エラー {}".format(failed) if failed else "",
                     )
+                    if note:
+                        self.summary.value += " " + note
                     self.text.value = ""
                 except Exception as e:
                     print("シリーズ検索エラー:", type(e).__name__, e)

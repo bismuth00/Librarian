@@ -139,6 +139,11 @@ def creator_name(creator):
     return re.sub(r"[\s,，/／、]|\d{4}-(\d{4})?", "", creator)
 
 
+def creator_names(book):
+    """作者の集まりを返す。作者が複数いる本は creators に全員が入っている"""
+    return {creator_name(c) for c in book.get("creators") or [book["creator"]]}
+
+
 def select_edition(seed, books):
     """検索した本と同じ版の巻だけを選ぶ
 
@@ -159,11 +164,24 @@ def select_edition(seed, books):
                 others.setdefault(book["subtitle"], []).append(book)
         elif ("文庫" in book["label"]) == ("文庫" in seed["label"]):
             groups.setdefault(edition(book), []).append(book)
+    # 別の出版社が1巻から出しているものは、原作が同じだけの別の漫画などなので除く
+    # 途中の巻だけ副題のないことがあるので、副題の違う本も合わせて比べる
+    volumes = {}
+    for book in books:
+        if ("文庫" in book["label"]) == ("文庫" in seed["label"]):
+            volumes.setdefault(book["publisher"], set()).add(book["number"])
+    own = volumes.get(seed["publisher"], set())
+    for key in list(groups):
+        found = volumes[key[0]]
+        if key[0] != seed["publisher"] and len(found & own) * 2 >= min(
+            len(found), len(own)
+        ):
+            del groups[key]
     selected = groups.pop(edition(seed), [])
     numbers = {b["number"] for b in selected}
     for group in sorted(groups.values(), key=len, reverse=True):
         found = {b["number"] for b in group}
-        if len(found & numbers) * 2 >= min(len(found), len(numbers)):
+        if len(found & numbers) * 2 > min(len(found), len(numbers)):
             continue
         selected += [b for b in group if b["number"] not in numbers]
         numbers |= found
@@ -221,14 +239,15 @@ def group_series(books):
     """いろいろな作品の混ざった検索結果を、シリーズごとの本のリストに分ける"""
     works = []
     for book in {b["asin"]: b for b in books}.values():
-        keys, creator = title_keys(book["title"]), creator_name(book["creator"])
+        keys, creators = title_keys(book["title"]), creator_names(book)
         for work in works:
-            if work["keys"] & keys and work["creator"] == creator:
+            if work["keys"] & keys and work["creators"] & creators:
                 work["keys"] |= keys
+                work["creators"] |= creators
                 work["books"].append(book)
                 break
         else:
-            works.append({"keys": keys, "creator": creator, "books": [book]})
+            works.append({"keys": keys, "creators": creators, "books": [book]})
     groups = []
     for work in works:
         rest = work["books"]
