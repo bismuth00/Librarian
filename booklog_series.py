@@ -5,8 +5,6 @@ import shelf_series
 import util
 
 UNREGISTERED = util.UNREGISTERED
-# 同じ巻の登録済みの版も一覧にあるときに、もう一方の版のカテゴリの欄に表示する
-DUPLICATE = "別の版で登録済み"
 CHUNK = 24
 MAX_CANDIDATES = 50
 
@@ -40,24 +38,15 @@ class BooklogSeries(ft.Column):
         )
         self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
-        def append(book, category, other=None):
-            color = {UNREGISTERED: ft.Colors.ERROR, DUPLICATE: ft.Colors.OUTLINE}.get(
-                category
-            )
-            tooltip = other and "登録済みの版: {} {}".format(
-                other["asin"], other["title"]
-            )
+        def append(book, category):
+            color = ft.Colors.ERROR if category == UNREGISTERED else None
             self.table.rows.append(
                 ft.DataRow(
                     cells=[
                         ft.DataCell(ft.Text(book["volume"], selectable=True)),
                         ft.DataCell(ft.Text(book["title"], selectable=True)),
                         ft.DataCell(util.CopyableText(book["asin"])),
-                        ft.DataCell(
-                            ft.Text(
-                                category, selectable=True, color=color, tooltip=tooltip
-                            )
-                        ),
+                        ft.DataCell(ft.Text(category, selectable=True, color=color)),
                     ]
                 )
             )
@@ -92,7 +81,6 @@ class BooklogSeries(ft.Column):
                         return
                     owned = 0
                     failed = 0
-                    duplicated = 0
                     categories = {}
                     asins = [b["asin"] for b in books]
                     for i in range(0, len(asins), CHUNK):
@@ -102,27 +90,24 @@ class BooklogSeries(ft.Column):
                         )
                     others = self.find_owned(books, categories, wait)
                     self.table.rows.clear()
-                    # 同じ巻を 2 回数えないよう、登録済みとして数えた本を覚えておく
-                    counted = set(asins)
+                    shown = set(asins)
                     for book in books:
                         category = categories.get(book["asin"]) or "エラー"
-                        other = others.get(book["asin"])
-                        if other and other["asin"] in counted:
-                            category = DUPLICATE
-                        elif other:
-                            counted.add(other["asin"])
-                            category = "{} (別の版)".format(other["category"])
+                        # 別の版で持っている巻は、持っている本のほうを表示する
+                        if other := others.get(book["asin"]):
+                            if other["asin"] in shown:
+                                continue
+                            shown.add(other["asin"])
+                            book = {**book, "asin": other["asin"]}
+                            category = other["category"]
                         failed += category == "エラー"
-                        duplicated += category == DUPLICATE
-                        owned += category not in (UNREGISTERED, "エラー", DUPLICATE)
-                        append(book, category, other)
-                    self.summary.value = "検索結果 {}冊(登録済み {} / 未登録 {}{}{})".format(
-                        len(books),
+                        owned += category not in (UNREGISTERED, "エラー")
+                        append(book, category)
+                    total = len(self.table.rows)
+                    self.summary.value = "検索結果 {}冊(登録済み {} / 未登録 {}{})".format(
+                        total,
                         owned,
-                        len(books) - owned - failed - duplicated,
-                        " / 登録済みの巻の別の版 {}".format(duplicated)
-                        if duplicated
-                        else "",
+                        total - owned - failed,
                         " / エラー {}".format(failed) if failed else "",
                     )
                     if note:
