@@ -95,7 +95,7 @@ class BooklogInventory(ft.Column):
                                 ft.DataCell(
                                     ft.Text(len(self.table.rows) + 1, selectable=True)
                                 ),
-                                ft.DataCell(ft.Text(asin, selectable=True)),
+                                ft.DataCell(util.CopyableText(asin)),
                                 ft.DataCell(ft.Text(title, selectable=True)),
                                 ft.DataCell(ft.Text(tags, selectable=True)),
                                 ft.DataCell(dd),

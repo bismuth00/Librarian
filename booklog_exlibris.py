@@ -56,7 +56,7 @@ class BooklogExlibris(ft.Column):
                                 ft.DataCell(
                                     ft.Text(len(self.table.rows) + 1, selectable=True)
                                 ),
-                                ft.DataCell(ft.Text(book["asin"], selectable=True)),
+                                ft.DataCell(util.CopyableText(book["asin"])),
                                 ft.DataCell(ft.Text(book["title"], selectable=True)),
                                 ft.DataCell(ft.Text(book["author"], selectable=True)),
                                 ft.DataCell(ft.Text(book["category"], selectable=True)),

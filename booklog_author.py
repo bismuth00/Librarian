@@ -56,7 +56,7 @@ class BooklogAuthor(ft.Column):
                             )
                         ),
                         ft.DataCell(ft.Text(book["title"], selectable=True)),
-                        ft.DataCell(ft.Text(book["asin"], selectable=True)),
+                        ft.DataCell(util.CopyableText(book["asin"])),
                         ft.DataCell(ft.Text(book["category"], selectable=True)),
                     ]
                 )

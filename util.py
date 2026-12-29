@@ -267,6 +267,48 @@ class OpenWaitDialog:
         self.page.close(self.dialog)
 
 
+class CopyButton(ft.IconButton):
+    """get_value の返す文字列をコピーする、目立たない小さなボタン"""
+
+    def __init__(self, get_value):
+        super().__init__(
+            icon=ft.Icons.COPY,
+            icon_size=14,
+            icon_color=ft.Colors.OUTLINE,
+            width=24,
+            height=24,
+            padding=0,
+            tooltip="コピー",
+            on_click=lambda _: self.copy(),
+        )
+        self.get_value = get_value
+
+    def copy(self):
+        self.page.set_clipboard(self.get_value() or "")
+        # コピーできたことを、しばらくチェックマークで示す
+        self.show_icon(ft.Icons.CHECK)
+        time.sleep(1)
+        self.show_icon(ft.Icons.COPY)
+
+    def show_icon(self, icon):
+        self.icon = icon
+        # 待っている間に一覧が消されていることがある
+        if self.page:
+            self.update()
+
+
+class CopyableText(ft.Row):
+    """横にコピーボタンの付いた文字列。ft.Text と同じく value で値を読める"""
+
+    def __init__(self, value):
+        super().__init__(
+            [ft.Text(value, selectable=True), CopyButton(lambda: value)],
+            spacing=4,
+            tight=True,
+        )
+        self.value = value
+
+
 def open_error_dialog(page, title):
     dialog = ft.AlertDialog(
         modal=True,
@@ -285,7 +327,7 @@ def open_book_dialog(page, book):
             ft.DataColumn(ft.Text("")),
         ],
     )
-    table.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Text("ASIN", selectable=True)), ft.DataCell(ft.Text(book["asin"], selectable=True))]))
+    table.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Text("ASIN", selectable=True)), ft.DataCell(CopyableText(book["asin"]))]))
     table.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Text("書名", selectable=True)), ft.DataCell(ft.Text(book["title"], selectable=True))]))
     table.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Text("作者", selectable=True)), ft.DataCell(ft.Text(book["author"], selectable=True))]))
     table.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Text("カテゴリ", selectable=True)), ft.DataCell(ft.Text(book["category"], selectable=True))]))
@@ -310,7 +352,8 @@ def open_cosmos_dialog(page, book):
     )
     table.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Text("書名", selectable=True)), ft.DataCell(ft.Text(book["title"], selectable=True))]))
     table.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Text("カテゴリ", selectable=True)), ft.DataCell(ft.Text(book["category"], selectable=True))]))
-    table.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Text("ISBN", selectable=True)), ft.DataCell(ft.TextField(book["isbn"], hint_text="ISBNを入力してください", border=ft.InputBorder.NONE, hint_style=ft.TextStyle(italic=True)))]))
+    isbn = ft.TextField(book["isbn"], hint_text="ISBNを入力してください", border=ft.InputBorder.NONE, hint_style=ft.TextStyle(italic=True))
+    table.rows.append(ft.DataRow(cells=[ft.DataCell(ft.Row([ft.Text("ISBN", selectable=True), CopyButton(lambda: isbn.value)], spacing=4, tight=True)), ft.DataCell(isbn)]))
     dialog = ft.AlertDialog(
         modal=True,
         title=ft.Text("書籍情報"),
