@@ -29,24 +29,13 @@ class BooklogAuthor(ft.Column):
         }
 
     def build(self):
-        self.table = ft.DataTable(
-            columns=[
-                ft.DataColumn(ft.Text("作者")),
-                ft.DataColumn(ft.Text("書名")),
-                ft.DataColumn(ft.Text("ASIN")),
-                ft.DataColumn(ft.Text("カテゴリ")),
-            ],
-        )
+        self.table = util.BookTable(self.page, ["author", "title", "asin", "category"])
         self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
         def append(book):
-            asin, title, authors, category = util.create_book_cells(
-                book["asin"],
-                book["title"],
-                "、".join(book["authors"]),
-                book["category"],
+            self.table.rows.append(
+                self.table.create_row({**book, "author": "、".join(book["authors"])})
             )
-            self.table.rows.append(ft.DataRow(cells=[authors, title, asin, category]))
 
         def submit():
             error = None

@@ -97,15 +97,8 @@ class CameraDialog:
             visible=False,
         )
         self.status = ft.Text("カメラを準備中…", size=16)
-        self.table = ft.DataTable(
-            columns=[
-                ft.DataColumn(ft.Text("")),
-                ft.DataColumn(ft.Text("ASIN")),
-                ft.DataColumn(ft.Text("書名")),
-                ft.DataColumn(ft.Text("作者")),
-                ft.DataColumn(ft.Text("カテゴリ")),
-            ],
-            width=TABLE_WIDTH,
+        self.table = util.BookTable(
+            page, ["number", "asin", "title", "author", "category"], TABLE_WIDTH
         )
         self.switch_button = ft.TextButton(
             "カメラを切り替え",
@@ -249,9 +242,7 @@ class CameraDialog:
             winsound.MessageBeep()
             self.set_status("{} の情報を取得中…".format(isbn))
             book = self.on_isbn(isbn)
-            self.table.rows.insert(
-                0, util.create_book_row(len(self.table.rows) + 1, book)
-            )
+            self.table.rows.insert(0, self.table.create_row(book))
             self.table.update()
             self.set_status(
                 "{} 冊読み取りました。次の本をかざしてください".format(len(self.seen))

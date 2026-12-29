@@ -13,14 +13,8 @@ class BooklogExlibris(ft.Column):
         self.driver = driver
 
     def build(self):
-        self.table = ft.DataTable(
-            columns=[
-                ft.DataColumn(ft.Text("")),
-                ft.DataColumn(ft.Text("ASIN")),
-                ft.DataColumn(ft.Text("書名")),
-                ft.DataColumn(ft.Text("作者")),
-                ft.DataColumn(ft.Text("カテゴリ")),
-            ],
+        self.table = util.BookTable(
+            self.page, ["number", "asin", "title", "author", "category"]
         )
 
         def lookup(asin):
@@ -44,9 +38,7 @@ class BooklogExlibris(ft.Column):
                 }
 
         def add_row(book):
-            self.table.rows.insert(
-                0, util.create_book_row(len(self.table.rows) + 1, book)
-            )
+            self.table.rows.insert(0, self.table.create_row(book))
 
         def submit(control):
             with util.OpenWaitDialog(self.page, "書籍情報取得中…") as wait:
