@@ -9,6 +9,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.select import Select
 import flet as ft
 
+UNREGISTERED = "未登録"
 STATE_UNKNOWN_KEY = "unknown"
 STATE_UNKNOWN_VALUE = "所在不明"
 STATE_CHECKED_KEY = "checked"

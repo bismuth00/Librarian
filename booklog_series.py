@@ -3,7 +3,7 @@ import flet as ft
 import series
 import util
 
-UNREGISTERED = "未登録"
+UNREGISTERED = util.UNREGISTERED
 CHUNK = 24
 
 
