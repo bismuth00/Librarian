@@ -175,7 +175,7 @@ class BooklogInventory(ft.Column):
                 ),
                 actions=[
                     ft.TextButton("戻る", on_click=lambda _: self.page.close(dialog)),
-                    ft.FilledButton("保存", on_click=lambda _: save(dialog, targets)),
+                    ft.FilledButton("終了", on_click=lambda _: save(dialog, targets)),
                 ],
             )
             self.page.open(dialog)
