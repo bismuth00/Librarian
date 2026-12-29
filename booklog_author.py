@@ -29,7 +29,9 @@ class BooklogAuthor(ft.Column):
         }
 
     def build(self):
-        self.table = util.BookTable(self.page, ["author", "title", "asin", "category"])
+        self.table = util.BookTable(
+            self.page, ["number", "author", "title", "asin", "category"]
+        )
         self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
         def append(book):
