@@ -36,7 +36,7 @@ class Booklog(ft.Container):
                 ft.Tab(
                     text="シリーズ検索",
                     icon=ft.Icons.COLLECTIONS_BOOKMARK,
-                    content=BooklogSeries(self.page, self.driver),
+                    content=BooklogSeries(self.page, self.driver, shelf),
                 ),
                 ft.Tab(
                     text="作者検索",
