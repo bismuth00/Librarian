@@ -90,7 +90,7 @@ class BooklogSeriesList(ft.Column):
                         util.open_error_dialog(self.page, error)
 
         self.text = ft.TextField(
-            label="シリーズ名 or ISBN or ASIN で絞り込み(空欄ならすべて表示)",
+            label="シリーズ名 or ISBN or ASIN",
             on_submit=lambda _: show(False),
         )
         self.controls.extend(
