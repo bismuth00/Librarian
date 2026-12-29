@@ -8,12 +8,15 @@ import cv2
 import flet as ft
 
 import isbn_reader
+import util
 
 # 最後に使ったカメラの番号を覚えておくファイル
 SETTINGS_FILE = "camera.json"
 MAX_CAMERAS = 4
 PREVIEW_WIDTH = 640
-PREVIEW_HEIGHT = 480
+PREVIEW_HEIGHT = 360
+TABLE_WIDTH = 1040
+TABLE_HEIGHT = 300
 PREVIEW_INTERVAL = 1 / 15
 
 
@@ -94,7 +97,16 @@ class CameraDialog:
             visible=False,
         )
         self.status = ft.Text("カメラを準備中…", size=16)
-        self.books = ft.ListView(expand=True, spacing=0)
+        self.table = ft.DataTable(
+            columns=[
+                ft.DataColumn(ft.Text("")),
+                ft.DataColumn(ft.Text("ASIN")),
+                ft.DataColumn(ft.Text("書名")),
+                ft.DataColumn(ft.Text("作者")),
+                ft.DataColumn(ft.Text("カテゴリ")),
+            ],
+            width=TABLE_WIDTH,
+        )
         self.switch_button = ft.TextButton(
             "カメラを切り替え",
             icon=ft.Icons.CAMERASWITCH,
@@ -104,18 +116,23 @@ class CameraDialog:
         self.dialog = ft.AlertDialog(
             modal=True,
             title=ft.Text("カメラで読み取り"),
-            content=ft.Row(
+            content=ft.Column(
                 [
-                    ft.Container(
-                        self.image,
-                        width=PREVIEW_WIDTH,
-                        height=PREVIEW_HEIGHT,
-                        bgcolor=ft.Colors.BLACK,
+                    ft.Row(
+                        [
+                            ft.Container(
+                                self.image,
+                                width=PREVIEW_WIDTH,
+                                height=PREVIEW_HEIGHT,
+                                bgcolor=ft.Colors.BLACK,
+                            ),
+                            ft.Container(self.status, expand=True),
+                        ],
+                        width=TABLE_WIDTH,
+                        spacing=24,
                     ),
                     ft.Column(
-                        [self.status, ft.Divider(), self.books],
-                        width=320,
-                        height=PREVIEW_HEIGHT,
+                        [self.table], height=TABLE_HEIGHT, scroll=ft.ScrollMode.AUTO
                     ),
                 ],
                 tight=True,
@@ -227,6 +244,29 @@ class CameraDialog:
             if votes.add(isbn):
                 self.accept(isbn)
 
+    def create_row(self, book):
+        def cell(value, width):
+            # 長い書名で表がはみ出さないよう、入りきらない分は省略してツールチップで見せる
+            return ft.DataCell(
+                ft.Text(
+                    value,
+                    width=width,
+                    max_lines=2,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                    tooltip=value,
+                )
+            )
+
+        return ft.DataRow(
+            cells=[
+                ft.DataCell(ft.Text(len(self.table.rows) + 1)),
+                ft.DataCell(util.CopyableText(book["asin"])),
+                cell(book["title"], 360),
+                cell(book["author"], 160),
+                cell(book["category"], 120),
+            ]
+        )
+
     def accept(self, isbn):
         with self.reading:
             if isbn in self.seen or self.stopping.is_set():
@@ -235,14 +275,8 @@ class CameraDialog:
             winsound.MessageBeep()
             self.set_status("{} の情報を取得中…".format(isbn))
             book = self.on_isbn(isbn)
-            self.books.controls.insert(
-                0,
-                ft.ListTile(
-                    title=ft.Text(book["title"]),
-                    subtitle=ft.Text("{}\n{}".format(book["category"], isbn)),
-                ),
-            )
-            self.books.update()
+            self.table.rows.insert(0, self.create_row(book))
+            self.table.update()
             self.set_status(
                 "{} 冊読み取りました。次の本をかざしてください".format(len(self.seen))
             )
