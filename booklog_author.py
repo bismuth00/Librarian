@@ -5,11 +5,11 @@ import util
 
 
 class BooklogAuthor(ft.Column):
-    def __init__(self, page, driver, config):
+    def __init__(self, page, driver, shelf):
         super().__init__()
         self.page = page
         self.driver = driver
-        self.shelf = author.Shelf(driver, config["username"])
+        self.shelf = shelf
 
     def get_seed(self, asin, books):
         """作者を調べる本を返す。持っていない本はブクログの書籍情報から調べる"""

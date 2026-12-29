@@ -1,10 +1,12 @@
 import flet as ft
+import author
 import util
 from booklog_author import BooklogAuthor
 from booklog_exlibris import BooklogExlibris
 from booklog_location import BooklogLocation
 from booklog_inventory import BooklogInventory
 from booklog_series import BooklogSeries
+from booklog_series_list import BooklogSeriesList
 
 
 class Booklog(ft.Container):
@@ -20,6 +22,7 @@ class Booklog(ft.Container):
         wait.status("画面を準備中")
 
     def build(self):
+        shelf = author.Shelf(self.driver, self.config["username"])
         self.content = ft.Tabs(
             animation_duration=200,
             expand=True,
@@ -38,7 +41,7 @@ class Booklog(ft.Container):
                 ft.Tab(
                     text="作者検索",
                     icon=ft.Icons.PERSON_SEARCH,
-                    content=BooklogAuthor(self.page, self.driver, self.config),
+                    content=BooklogAuthor(self.page, self.driver, shelf),
                 ),
                 ft.Tab(
                     text="書棚変更",
@@ -51,6 +54,11 @@ class Booklog(ft.Container):
                     content=BooklogInventory(
                         self.page, self.driver, self.categories, self.config
                     ),
+                ),
+                ft.Tab(
+                    text="シリーズ情報",
+                    icon=ft.Icons.FORMAT_LIST_NUMBERED,
+                    content=BooklogSeriesList(self.page, shelf),
                 ),
             ],
         )

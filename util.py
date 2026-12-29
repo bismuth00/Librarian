@@ -353,9 +353,11 @@ class BookTable(ft.DataTable):
         "title": "書名",
         "author": "作者",
         "category": "カテゴリ",
+        "count": "所持数",
+        "categories": "カテゴリ",
     }
     # 中身の長さがおおよそ決まっている列の幅
-    WIDTHS = {"number": 32, "asin": 116, "category": 120}
+    WIDTHS = {"number": 32, "asin": 116, "category": 120, "count": 48, "categories": 168}
     SPACING = 28
     MARGIN = 16
     PAGE_PADDING = 24
