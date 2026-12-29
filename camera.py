@@ -8,6 +8,7 @@ import cv2
 import flet as ft
 
 import isbn_reader
+import util
 
 # 最後に使ったカメラの番号を覚えておくファイル
 SETTINGS_FILE = "camera.json"
@@ -62,11 +63,6 @@ def encode_preview(frame):
     view = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     _, data = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 75])
     return base64.b64encode(data).decode()
-
-
-def has_open_dialog(page):
-    # 開いているダイアログを調べる公開の API がない
-    return any(getattr(c, "open", False) for c in page._Page__offstage.controls)
 
 
 class CameraPanel:
@@ -254,7 +250,7 @@ class CameraPanel:
     def watch_screen(self):
         """タブの切り替えと、ダイアログが開いていることを記録する"""
         view = self.get_view()
-        if view is not self.view or self.entering or has_open_dialog(self.page):
+        if view is not self.view or self.entering or util.has_open_dialog(self.page):
             self.view = view
             self.unsettled = time.monotonic()
 

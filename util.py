@@ -258,6 +258,11 @@ def update_dropdown_location(dropdown, categories, page):
     page.update()
 
 
+def has_open_dialog(page):
+    # 開いているダイアログを調べる公開の API がない
+    return any(getattr(c, "open", False) for c in page._Page__offstage.controls)
+
+
 class OpenWaitDialog:
     def __init__(self, page, title):
         self.message = ft.Text("")
