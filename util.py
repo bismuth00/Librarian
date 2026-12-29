@@ -331,8 +331,8 @@ class CopyableText(ft.Row):
         self.value = value
 
 
-def create_book_row(number, book):
-    """番号、ASIN、書名、作者、カテゴリの行を作る
+def create_book_cells(asin, title, author, category):
+    """ASIN、書名、作者、カテゴリのセルを、この順に作る
 
     長い作者名などがほかの列を狭めないよう、列ごとに幅を決めて 2 行まで表示する。
     入りきらない分は省略し、ツールチップで見せる。selectable にすると省略や縦の中央揃えが
@@ -350,13 +350,22 @@ def create_book_row(number, book):
             )
         )
 
+    return [
+        ft.DataCell(CopyableText(asin)),
+        cell(title, 360),
+        cell(author, 160),
+        cell(category, 120),
+    ]
+
+
+def create_book_row(number, book):
+    """番号、ASIN、書名、作者、カテゴリの行を作る"""
     return ft.DataRow(
         cells=[
             ft.DataCell(ft.Text(number)),
-            ft.DataCell(CopyableText(book["asin"])),
-            cell(book["title"], 360),
-            cell(book["author"], 160),
-            cell(book["category"], 120),
+            *create_book_cells(
+                book["asin"], book["title"], book["author"], book["category"]
+            ),
         ]
     )
 

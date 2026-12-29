@@ -40,26 +40,13 @@ class BooklogAuthor(ft.Column):
         self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
         def append(book):
-            authors = "、".join(book["authors"])
-            self.table.rows.append(
-                ft.DataRow(
-                    cells=[
-                        # 作者の多い本で表が画面からはみ出さないようにする
-                        ft.DataCell(
-                            ft.Text(
-                                authors,
-                                width=240,
-                                max_lines=2,
-                                overflow=ft.TextOverflow.ELLIPSIS,
-                                tooltip=authors,
-                            )
-                        ),
-                        ft.DataCell(ft.Text(book["title"], selectable=True)),
-                        ft.DataCell(util.CopyableText(book["asin"])),
-                        ft.DataCell(ft.Text(book["category"], selectable=True)),
-                    ]
-                )
+            asin, title, authors, category = util.create_book_cells(
+                book["asin"],
+                book["title"],
+                "、".join(book["authors"]),
+                book["category"],
             )
+            self.table.rows.append(ft.DataRow(cells=[authors, title, asin, category]))
 
         def submit():
             error = None
@@ -133,7 +120,7 @@ class BooklogAuthor(ft.Column):
                 ft.Divider(),
                 self.summary,
                 ft.Column(
-                    controls=[self.table],
+                    controls=[ft.SelectionArea(self.table)],
                     scroll=ft.ScrollMode.AUTO,
                     expand=True,
                     horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
