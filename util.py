@@ -1,3 +1,4 @@
+import atexit
 import time
 import re
 import os
@@ -31,6 +32,8 @@ def login_booklog(config):
     # options.add_argument("--window-size=1200x1000")
 
     driver = webdriver.Chrome(options=options)
+    # 終了時に必ず閉じる。カメラのスレッドが画面を参照したままだと、自動では閉じない
+    atexit.register(driver.quit)
     driver.implicitly_wait(0)
 
     # 未ログインだとログイン画面に転送されるページで、ログイン状態を判定する
