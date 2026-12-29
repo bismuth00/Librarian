@@ -1,10 +1,10 @@
 from returns.pipeline import is_successful
-from selenium.common.exceptions import NoSuchElementException
 import flet as ft
 import series
 import util
 
 UNREGISTERED = "未登録"
+CHUNK = 24
 
 
 class BooklogSeries(ft.Column):
@@ -12,18 +12,6 @@ class BooklogSeries(ft.Column):
         super().__init__()
         self.page = page
         self.driver = driver
-
-    def get_category(self, asin):
-        try:
-            return util.get_book_info(self.driver, asin)["category"]
-        except NoSuchElementException:
-            # ログインが切れているときに「未登録」と表示しない
-            if "/login" in self.driver.current_url:
-                return "エラー"
-            # ブクログにない本は登録もできない
-            return UNREGISTERED
-        except Exception:
-            return "エラー"
 
     def build(self):
         self.table = ft.DataTable(
@@ -70,9 +58,15 @@ class BooklogSeries(ft.Column):
                     self.table.rows.clear()
                     owned = 0
                     failed = 0
-                    for index, book in enumerate(books, 1):
-                        wait.progress("冊目の登録状況を確認中", index, len(books))
-                        category = self.get_category(book["asin"])
+                    categories = {}
+                    asins = [b["asin"] for b in books]
+                    for i in range(0, len(asins), CHUNK):
+                        wait.progress("冊の登録状況を確認しました", i, len(asins))
+                        categories |= util.get_registered_categories(
+                            self.driver, asins[i : i + CHUNK]
+                        )
+                    for book in books:
+                        category = categories.get(book["asin"]) or "エラー"
                         failed += category == "エラー"
                         owned += category not in (UNREGISTERED, "エラー")
                         append(book, category)
