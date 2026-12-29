@@ -1,12 +1,15 @@
 import json
+
 import flet as ft
+
+import util
 from booklog import Booklog
 from cosmos import Cosmos
-import util
 
 
 def main(page: ft.Page):
-    config = json.load(open("config.json", "r", encoding="utf-8"))
+    with open("config.json", "r", encoding="utf-8") as f:
+        config = json.load(f)
     page.title = "蔵書管理"
     page.window.width = 1200
     page.window.height = 960
