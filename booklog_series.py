@@ -28,28 +28,16 @@ class BooklogSeries(ft.Column):
         return shelf_series.find_other_editions(books, shelf)
 
     def build(self):
-        self.table = ft.DataTable(
-            columns=[
-                ft.DataColumn(ft.Text("巻")),
-                ft.DataColumn(ft.Text("書名")),
-                ft.DataColumn(ft.Text("ASIN")),
-                ft.DataColumn(ft.Text("カテゴリ")),
-            ],
+        self.table = util.BookTable(
+            self.page, ["number", "volume", "title", "asin", "category"]
         )
         self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
         def append(book, category):
-            color = ft.Colors.ERROR if category == UNREGISTERED else None
-            self.table.rows.append(
-                ft.DataRow(
-                    cells=[
-                        ft.DataCell(ft.Text(book["volume"], selectable=True)),
-                        ft.DataCell(ft.Text(book["title"], selectable=True)),
-                        ft.DataCell(util.CopyableText(book["asin"])),
-                        ft.DataCell(ft.Text(category, selectable=True, color=color)),
-                    ]
-                )
-            )
+            row = self.table.create_row({**book, "category": category})
+            if category == UNREGISTERED:
+                row.cells[-1].content.color = ft.Colors.ERROR
+            self.table.rows.append(row)
 
         def submit(asins=None):
             candidates = search(asins)
@@ -191,7 +179,7 @@ class BooklogSeries(ft.Column):
                 ft.Divider(),
                 self.summary,
                 ft.Column(
-                    controls=[self.table],
+                    controls=[ft.SelectionArea(self.table)],
                     scroll=ft.ScrollMode.AUTO,
                     expand=True,
                     horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
