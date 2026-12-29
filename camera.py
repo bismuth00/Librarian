@@ -17,6 +17,7 @@ PREVIEW_WIDTH = 320
 PREVIEW_HEIGHT = 180
 # タブの切り替えやダイアログの直後は、この秒数が過ぎるまで入力しない
 SETTLE_SECONDS = 1
+SHUTDOWN_SECONDS = 10  # 終了時に、カメラの処理が終わるのを待つ上限
 # 入力した本がこの秒数続けて映らなければ、同じ本でももう一度入力する
 LEAVE_SECONDS = 5
 STILL_FRAMES = 6  # 同じ映像がこの回数続いたら、読み取る間隔を空ける
@@ -65,6 +66,21 @@ def encode_preview(frame):
     return base64.b64encode(data).decode()
 
 
+PANELS = []  # アプリの終了時に止めるカメラ
+
+
+def shutdown():
+    """アプリの終了時に、カメラの処理が終わるのを待つ
+
+    文字認識の途中で Python が終了すると、使用中の一時ファイルを消そうとしてエラーになる。
+    """
+    for panel in PANELS:
+        panel.stopping.set()
+    for panel in PANELS:
+        for thread in panel.threads:
+            thread.join(SHUTDOWN_SECONDS)
+
+
 class CameraPanel:
     """右上のスイッチで ON/OFF する、全タブ共通のカメラ
 
@@ -76,6 +92,7 @@ class CameraPanel:
         self.page = page
         self.get_view = get_view
         self.toggling = threading.Lock()
+        PANELS.append(self)
         self.stopping = threading.Event()
         self.switching = threading.Event()
         # 撮影と読み取りを別のスレッドで行い、最新の 1 コマだけを受け渡す
