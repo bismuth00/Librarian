@@ -1,4 +1,5 @@
 import flet as ft
+import manga_db
 import series
 import shelf_series
 import util
@@ -80,7 +81,8 @@ class BooklogSeriesList(ft.Column):
                                 "冊を読み込みました", current, total
                             )
                         )
-                        self.series = shelf_series.group_books(books)
+                        known = manga_db.find_known([b["asin"] for b in books])
+                        self.series = shelf_series.group_books(books, known)
                     wait.status("一覧を表示中")
                     found = search(asin, name) if asin or name else self.series
                     if not found and (asin or name):
