@@ -32,7 +32,7 @@ class BooklogSeries(ft.Column):
 
     def build(self):
         self.table = util.BookTable(
-            self.page, ["number", "asin", "volume", "title", "category"]
+            self.page, ["number", "asin", "title", "volume", "category"]
         )
         self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
