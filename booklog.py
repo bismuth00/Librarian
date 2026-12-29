@@ -34,6 +34,11 @@ class Booklog(ft.Container):
                     content=BooklogExlibris(self.page, self.driver),
                 ),
                 ft.Tab(
+                    text="シリーズ情報",
+                    icon=ft.Icons.FORMAT_LIST_NUMBERED,
+                    content=BooklogSeriesList(self.page, shelf),
+                ),
+                ft.Tab(
                     text="シリーズ検索",
                     icon=ft.Icons.COLLECTIONS_BOOKMARK,
                     content=BooklogSeries(self.page, self.driver, shelf),
@@ -54,11 +59,6 @@ class Booklog(ft.Container):
                     content=BooklogInventory(
                         self.page, self.driver, self.categories, self.config
                     ),
-                ),
-                ft.Tab(
-                    text="シリーズ情報",
-                    icon=ft.Icons.FORMAT_LIST_NUMBERED,
-                    content=BooklogSeriesList(self.page, shelf),
                 ),
             ],
         )
