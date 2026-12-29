@@ -1,4 +1,3 @@
-from returns.pipeline import is_successful
 from selenium.common.exceptions import NoSuchElementException
 import flet as ft
 import author
@@ -66,16 +65,10 @@ class BooklogAuthor(ft.Column):
             error = None
             with util.OpenWaitDialog(self.page, "作者検索中…") as wait:
                 try:
-                    # process_text で URL や ISBN を ASIN に揃える
-                    line = next(iter(self.text.value.strip().splitlines()), "")
-                    if not line.startswith("https://"):
-                        line = line.replace("-", "")
-                    results = list(util.process_text(lambda asin: asin, line))
-                    if not results or not is_successful(results[0]):
-                        return
-                    asin = results[0].unwrap()
-                    if not util.verify_asin(asin):
-                        error = "ISBN か ASIN を入力してください"
+                    asin, name = util.parse_query(self.text.value)
+                    if not asin and not author.split_authors([name]):
+                        if name:
+                            error = "作者名か ISBN、ASIN を入力してください"
                         return
                     wait.status("本棚を確認中")
                     shelf = self.shelf.load(
@@ -83,16 +76,25 @@ class BooklogAuthor(ft.Column):
                             "冊を読み込みました", current, total
                         )
                     )
-                    wait.status("作者を確認中")
-                    seed = self.get_seed(asin, shelf)
-                    if not seed:
-                        error = "ブクログで本が見つかりませんでした"
-                        return
-                    if not seed["authors"]:
-                        error = "この本には作者が登録されていません"
-                        return
+                    if asin:
+                        wait.status("作者を確認中")
+                        seed = self.get_seed(asin, shelf)
+                        if not seed:
+                            error = "ブクログで本が見つかりませんでした"
+                            return
+                        if not seed["authors"]:
+                            error = "この本には作者が登録されていません"
+                            return
+                        found = author.find_books(seed, shelf)
+                        condition = "「{}」と同じ作者".format(seed["title"])
+                    else:
+                        found = author.find_books_by_name(name, shelf)
+                        if not found:
+                            error = "本棚に「{}」の本が見つかりませんでした".format(name)
+                            return
+                        condition = "作者名「{}」".format(name)
                     books = self.shelf.refresh(
-                        author.find_books(seed, shelf),
+                        found,
                         lambda current, total: wait.progress(
                             "冊のカテゴリを確認しました", current, total
                         ),
@@ -100,8 +102,8 @@ class BooklogAuthor(ft.Column):
                     self.table.rows.clear()
                     for book in books:
                         append(book)
-                    self.summary.value = "検索結果 {}冊(「{}」と同じ作者)".format(
-                        len(books), seed["title"]
+                    self.summary.value = "検索結果 {}冊({})".format(
+                        len(books), condition
                     )
                     if self.shelf.missing:
                         self.summary.value += " ※本棚の{}冊を読み込めませんでした".format(
@@ -121,7 +123,9 @@ class BooklogAuthor(ft.Column):
                     if error:
                         util.open_error_dialog(self.page, error)
 
-        self.text = ft.TextField(label="ISBN or ASIN", on_submit=lambda _: submit())
+        self.text = ft.TextField(
+            label="作者名 or ISBN or ASIN", on_submit=lambda _: submit()
+        )
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),

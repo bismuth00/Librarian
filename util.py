@@ -2,6 +2,7 @@ import time
 import re
 import os
 import json
+import unicodedata
 import requests
 from returns.result import Failure, Success
 from selenium import webdriver
@@ -95,6 +96,26 @@ def process_text(func, text, wait=None):
         if wait:
             wait.progress("件目を処理中", index, len(lines))
         yield process_line(line)
+
+
+def parse_query(text):
+    """検索欄の 1 行目を (ASIN, 名前) にする。どちらか一方だけが入り、もう一方は None になる
+
+    数字だけの書名もあるので、桁数が ISBN や ASIN と合うものだけを ASIN とみなす。
+    """
+    line = next(iter(text.strip().splitlines()), "").split("\t")[0]
+    line = unicodedata.normalize("NFKC", line).strip()
+    is_url = line.startswith("https://")
+    code = line.rstrip("/").split("/")[-1] if is_url else line
+    code = re.sub(r"[-‐‑–−]", "", code).upper()
+    if re.match(r"^[0-9]{13}$", code):
+        code = isbn_to_asin(code)
+    if verify_asin(code):
+        return code, None
+    # 桁の足りない ISBN や Kindle 版の ASIN を、名前として検索しないようにする
+    if is_url or re.match(r"^([0-9]{8,}X?|B0[0-9A-Z]{8})$", code):
+        raise RuntimeError("ISBN か ASIN が正しくありません")
+    return None, line
 
 
 def isbn_to_asin(isbn):

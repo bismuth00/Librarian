@@ -1,10 +1,10 @@
-from returns.pipeline import is_successful
 import flet as ft
 import series
 import util
 
 UNREGISTERED = util.UNREGISTERED
 CHUNK = 24
+MAX_CANDIDATES = 50
 
 
 class BooklogSeries(ft.Column):
@@ -37,19 +37,31 @@ class BooklogSeries(ft.Column):
                 )
             )
 
-        def submit():
+        def submit(asin=None):
+            candidates = search(asin)
+            if candidates:
+                choose(candidates)
+
+        def search(asin):
+            """検索結果を表示する。シリーズの候補が複数あるときは、表示せずに候補を返す"""
             error = None
             with util.OpenWaitDialog(self.page, "シリーズ検索中…") as wait:
                 try:
-                    # process_text で URL や ISBN を ASIN に揃える
-                    line = next(iter(self.text.value.strip().splitlines()), "")
-                    results = list(util.process_text(lambda asin: asin, line))
-                    if not results or not is_successful(results[0]):
-                        return
-                    asin = results[0].unwrap()
-                    if not util.verify_asin(asin):
-                        error = "ISBN か ASIN を入力してください"
-                        return
+                    if not asin:
+                        asin, name = util.parse_query(self.text.value)
+                    if not asin:
+                        if not series.normalize(name):
+                            if name:
+                                error = "書名か ISBN、ASIN を入力してください"
+                            return
+                        wait.status("国会図書館サーチで書名を検索中")
+                        candidates = series.find_candidates(name)
+                        if not candidates:
+                            error = "「{}」が見つかりませんでした".format(name)
+                            return
+                        if len(candidates) > 1:
+                            return candidates
+                        asin = candidates[0][0]["asin"]
                     wait.status("国会図書館サーチでシリーズを検索中")
                     books = series.find_series(asin)
                     if not books:
@@ -79,14 +91,69 @@ class BooklogSeries(ft.Column):
                     self.text.value = ""
                 except Exception as e:
                     print("シリーズ検索エラー:", type(e).__name__, e)
-                    error = "シリーズの検索に失敗しました"
+                    error = (
+                        str(e)
+                        if isinstance(e, RuntimeError)
+                        else "シリーズの検索に失敗しました"
+                    )
                 finally:
                     self.text.focus()
                     self.page.update()
                     if error:
                         util.open_error_dialog(self.page, error)
 
-        self.text = ft.TextField(label="ISBN or ASIN", on_submit=lambda _: submit())
+        def choose(candidates):
+            """書名に合うシリーズが複数あるときに、どれを調べるか選んでもらう"""
+
+            def select(asin):
+                self.page.close(dialog)
+                submit(asin)
+
+            def tile(books):
+                book = books[0]
+                title = book["title"]
+                # 版の違いが分かるように、出版社とレーベルも表示する
+                details = [
+                    series.creator_name(book["creator"]),
+                    book["publisher"],
+                    book["label"],
+                    "{}冊".format(len(books)),
+                ]
+                return ft.ListTile(
+                    title=ft.Text(title),
+                    subtitle=ft.Text(" / ".join(d for d in details if d)),
+                    on_click=lambda _: select(book["asin"]),
+                )
+
+            shown = candidates[:MAX_CANDIDATES]
+            note = "調べるシリーズを選んでください。"
+            if len(candidates) > len(shown):
+                note += "候補が多いので、冊数の多い{}件だけを表示しています。".format(
+                    len(shown)
+                )
+            note += "見つからないときは、書名をもっと詳しく入力してください。"
+            dialog = ft.AlertDialog(
+                modal=True,
+                title=ft.Text("{}件の候補があります".format(len(candidates))),
+                content=ft.Column(
+                    [
+                        ft.Text(note),
+                        ft.ListView([tile(books) for books in shown], expand=True),
+                    ],
+                    width=700,
+                    height=500,
+                ),
+                actions=[
+                    ft.TextButton(
+                        "キャンセル", on_click=lambda _: self.page.close(dialog)
+                    )
+                ],
+            )
+            self.page.open(dialog)
+
+        self.text = ft.TextField(
+            label="書名 or ISBN or ASIN", on_submit=lambda _: submit()
+        )
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
