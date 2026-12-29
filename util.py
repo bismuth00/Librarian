@@ -16,12 +16,21 @@ STATE_UNKNOWN_KEY = "unknown"
 STATE_UNKNOWN_VALUE = "所在不明"
 STATE_CHECKED_KEY = "checked"
 STATE_CHECKED_VALUE = "確認済み"
+STATE_MOVE_KEY = "move"
+STATE_MOVE_VALUE = "場所移動"
+STATE_KEEP_KEY = "keep"
+STATE_KEEP_VALUE = "変更しない"
 STATE_ADD_KEY = "add"
 STATE_ADD_VALUE = "新規追加"
 STATE_DICT = {
     STATE_UNKNOWN_KEY: STATE_UNKNOWN_VALUE,
     STATE_CHECKED_KEY: STATE_CHECKED_VALUE,
     STATE_ADD_KEY: STATE_ADD_VALUE,
+}
+# 棚卸中に見つかった、別のカテゴリの本の状態
+MOVED_STATE_DICT = {
+    STATE_MOVE_KEY: STATE_MOVE_VALUE,
+    STATE_KEEP_KEY: STATE_KEEP_VALUE,
 }
 
 
@@ -232,8 +241,8 @@ def get_book_categories(driver, config):
     return categories
 
 
-def create_dropdown_location(categories):
-    dropdown = ft.Dropdown(label="場所", value="0")
+def create_dropdown_location(categories, label="場所"):
+    dropdown = ft.Dropdown(label=label, value="0")
     for c in categories:
         dropdown.options.append(
             ft.dropdown.Option(
