@@ -334,7 +334,7 @@ class CopyableText(ft.Row):
 class BookTable(ft.DataTable):
     """本の一覧。書名の列を、ほかの列が使わない幅いっぱいまで広げる
 
-    columns には表示する列を順に渡す。width を省くと、ウィンドウの幅に合わせて伸び縮みする。
+    columns には表示する列を順に渡す。幅はウィンドウに合わせて伸び縮みする。
     入りきらない文字は 2 行で省略し、ツールチップで見せる。selectable にすると省略や縦の
     中央揃えが効かないので、文字を選択させたいときは、テーブルごと ft.SelectionArea に入れる。
     """
@@ -353,10 +353,9 @@ class BookTable(ft.DataTable):
     PAGE_PADDING = 24
     MIN_TITLE_WIDTH = 200
 
-    def __init__(self, page, columns, width=None):
+    def __init__(self, page, columns):
         self.names = columns
-        self.fixed_width = width
-        self.widths = self.calc_widths(width or page.width)
+        self.widths = self.calc_widths(page.width)
         super().__init__(
             # 1 冊もないときも列の位置が変わらないよう、見出しにも幅を付ける
             columns=[
@@ -365,22 +364,19 @@ class BookTable(ft.DataTable):
             ],
             column_spacing=self.SPACING,
             horizontal_margin=self.MARGIN,
-            width=width,
         )
-        if width is None:
-            # イベントの受け手は 1 つしか持てないので、先に登録された処理も呼ぶ
-            previous = page.on_resized
+        # イベントの受け手は 1 つしか持てないので、先に登録された処理も呼ぶ
+        previous = page.on_resized
 
-            def resized(e):
-                if previous:
-                    previous(e)
-                self.fit(e.width)
+        def resized(e):
+            if previous:
+                previous(e)
+            self.fit(e.width)
 
-            page.on_resized = resized
+        page.on_resized = resized
 
     def calc_widths(self, total):
-        if self.fixed_width is None:
-            total -= self.PAGE_PADDING
+        total -= self.PAGE_PADDING
         widths = {c: self.WIDTHS[c] for c in self.names if c in self.WIDTHS}
         if "author" in self.names:
             # 作者も長くなりうるので少しだけ広げ、残りはすべて書名に使う
@@ -475,6 +471,7 @@ def open_cosmos_dialog(page, book):
         content=ft.Column(controls=[
             table,
         ], tight=True, width=800),
+        actions=[ft.TextButton("閉じる", on_click=lambda e: page.close(dialog))],
     )
     page.open(dialog)
 
