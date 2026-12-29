@@ -241,29 +241,6 @@ class CameraDialog:
             if votes.add(isbn):
                 self.accept(isbn)
 
-    def create_row(self, book):
-        def cell(value, width):
-            # 長い書名で表がはみ出さないよう、入りきらない分は省略してツールチップで見せる
-            return ft.DataCell(
-                ft.Text(
-                    value,
-                    width=width,
-                    max_lines=2,
-                    overflow=ft.TextOverflow.ELLIPSIS,
-                    tooltip=value,
-                )
-            )
-
-        return ft.DataRow(
-            cells=[
-                ft.DataCell(ft.Text(len(self.table.rows) + 1)),
-                ft.DataCell(util.CopyableText(book["asin"])),
-                cell(book["title"], 360),
-                cell(book["author"], 160),
-                cell(book["category"], 120),
-            ]
-        )
-
     def accept(self, isbn):
         with self.reading:
             if isbn in self.seen or self.stopping.is_set():
@@ -272,7 +249,9 @@ class CameraDialog:
             winsound.MessageBeep()
             self.set_status("{} の情報を取得中…".format(isbn))
             book = self.on_isbn(isbn)
-            self.table.rows.insert(0, self.create_row(book))
+            self.table.rows.insert(
+                0, util.create_book_row(len(self.table.rows) + 1, book)
+            )
             self.table.update()
             self.set_status(
                 "{} 冊読み取りました。次の本をかざしてください".format(len(self.seen))

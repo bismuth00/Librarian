@@ -45,16 +45,7 @@ class BooklogExlibris(ft.Column):
 
         def add_row(book):
             self.table.rows.insert(
-                0,
-                ft.DataRow(
-                    cells=[
-                        ft.DataCell(ft.Text(len(self.table.rows) + 1, selectable=True)),
-                        ft.DataCell(util.CopyableText(book["asin"])),
-                        ft.DataCell(ft.Text(book["title"], selectable=True)),
-                        ft.DataCell(ft.Text(book["author"], selectable=True)),
-                        ft.DataCell(ft.Text(book["category"], selectable=True)),
-                    ]
-                ),
+                0, util.create_book_row(len(self.table.rows) + 1, book)
             )
 
         def submit(control):
@@ -124,7 +115,7 @@ class BooklogExlibris(ft.Column):
                     ]
                 ),
                 ft.Column(
-                    controls=[self.table],
+                    controls=[ft.SelectionArea(self.table)],
                     scroll=ft.ScrollMode.AUTO,
                     expand=True,
                     horizontal_alignment=ft.CrossAxisAlignment.STRETCH,

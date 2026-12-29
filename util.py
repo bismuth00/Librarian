@@ -331,6 +331,36 @@ class CopyableText(ft.Row):
         self.value = value
 
 
+def create_book_row(number, book):
+    """番号、ASIN、書名、作者、カテゴリの行を作る
+
+    長い作者名などがほかの列を狭めないよう、列ごとに幅を決めて 2 行まで表示する。
+    入りきらない分は省略し、ツールチップで見せる。selectable にすると省略や縦の中央揃えが
+    効かないので、文字を選択させたいときは、テーブルごと ft.SelectionArea に入れる。
+    """
+
+    def cell(value, width):
+        return ft.DataCell(
+            ft.Text(
+                value,
+                width=width,
+                max_lines=2,
+                overflow=ft.TextOverflow.ELLIPSIS,
+                tooltip=value,
+            )
+        )
+
+    return ft.DataRow(
+        cells=[
+            ft.DataCell(ft.Text(number)),
+            ft.DataCell(CopyableText(book["asin"])),
+            cell(book["title"], 360),
+            cell(book["author"], 160),
+            cell(book["category"], 120),
+        ]
+    )
+
+
 def open_error_dialog(page, title):
     dialog = ft.AlertDialog(
         modal=True,
