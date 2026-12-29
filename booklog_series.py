@@ -74,28 +74,33 @@ class BooklogSeries(ft.Column):
                         return
                     owned = 0
                     failed = 0
-                    categories = {}
+                    registered = {}
                     asins = [b["asin"] for b in books]
                     for i in range(0, len(asins), CHUNK):
                         wait.progress("冊の登録状況を確認しました", i, len(asins))
-                        categories |= util.get_registered_categories(
+                        registered |= util.get_registered_books(
                             self.driver, asins[i : i + CHUNK]
                         )
+                    categories = {a: b["category"] for a, b in registered.items() if b}
                     others = self.find_owned(books, categories, wait)
                     self.table.rows.clear()
                     shown = set(asins)
                     for book in books:
                         category = categories.get(book["asin"]) or "エラー"
+                        # 書名は「書籍情報」と同じブクログのものにする。ブクログになければ元の題名を使う
+                        found = registered.get(book["asin"])
+                        title = found and found["title"] or book["title"]
                         # 別の版で持っている巻は、持っている本のほうを表示する
                         if other := others.get(book["asin"]):
                             if other["asin"] in shown:
                                 continue
                             shown.add(other["asin"])
                             book = {**book, "asin": other["asin"]}
+                            title = other["title"]
                             category = other["category"]
                         failed += category == "エラー"
                         owned += category not in (UNREGISTERED, "エラー")
-                        append(book, category)
+                        append({**book, "title": title}, category)
                     total = len(self.table.rows)
                     self.summary.value = "検索結果 {}冊(登録済み {} / 未登録 {}{})".format(
                         total,
