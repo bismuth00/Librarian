@@ -42,7 +42,6 @@ class BooklogSeriesList(ft.Column):
             cell.content = ft.Row(
                 [
                     name,
-                    util.CopyButton(lambda: item["title"]),
                     util.SmallButton(
                         ft.Icons.SEARCH,
                         "シリーズ検索",
