@@ -17,6 +17,8 @@ OPENBD_URL = "https://api.openbd.jp/v1/get"
 CACHE_FILE = "series_cache.json"
 CACHE_SECONDS = 7 * 24 * 60 * 60
 CACHE_LOCK = threading.Lock()
+# エラーのとき、最初の問い合わせからこの秒数が過ぎていたら、もうやり直さない
+RETRY_SECONDS = 90
 DC = "{http://purl.org/dc/elements/1.1/}"
 DCNDL = "{http://ndl.go.jp/dcndl/terms/}"
 KANJI_DIGITS = {c: i for i, c in enumerate("〇一二三四五六七八九")}
@@ -83,22 +85,30 @@ def to_asin(isbn):
     return None
 
 
-def request(params, retry=2):
-    """国会図書館サーチは一時的にエラーを返すことがあるので、少し待ってやり直す"""
-    response = requests.get(API_URL, params=params, timeout=120)
-    if response.status_code >= 500 and retry > 0:
-        time.sleep(3)
-        return request(params, retry - 1)
+def request(params, retry=True):
+    """国会図書館サーチは一時的にエラーを返すことがあるので、少し待ってやり直す
+
+    429 は、ほかの利用者も含めた同時アクセス数の制限で、混雑が収まれば通る。
+    すぐに断られることも、断られるまでに1分ほどかかることもあるので、時間で打ち切る。
+    """
+    start = time.time()
+    for wait in (10, 20, 30, None) if retry else (None,):
+        response = requests.get(API_URL, params=params, timeout=120)
+        if response.status_code != 429 and response.status_code < 500:
+            break
+        if wait is None or time.time() - start > RETRY_SECONDS:
+            break
+        time.sleep(wait if response.status_code == 429 else 3)
     if response.status_code == 429:
         raise RuntimeError(
-            "国会図書館サーチの検索回数の上限に達しました。しばらく待ってからやり直してください"
+            "国会図書館サーチが混み合っています。しばらく待ってからやり直してください"
         )
     response.raise_for_status()
     return response
 
 
-def search(**params):
-    response = request(params)
+def search(retry=True, **params):
+    response = request(params, retry)
     books = []
     for item in ET.fromstring(response.content).iter("item"):
         asins = [
@@ -231,13 +241,15 @@ def search_title(title, creator, asin):
     return books
 
 
-def search_volume(title, number):
+def search_volume(title, number, retry=True):
     """題名と巻で検索する。関連本が多くて search_title の件数の上限に入らない巻も見つかる"""
     key = "巻:{}/{}".format(normalize(title), number)
     cached = load_cache().get(key)
     if cached:
         return cached["books"]
-    books = search(title="{} {}".format(title, number), mediatype="books", cnt=50)
+    books = search(
+        title="{} {}".format(title, number), mediatype="books", cnt=50, retry=retry
+    )
     books = [b for b in books if b["number"] == number]
     # 見つからない巻を毎回調べ直さないよう、空の結果も保存する
     save_cache(key, books)

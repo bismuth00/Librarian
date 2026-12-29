@@ -29,7 +29,7 @@ ZIP_TEMP = DB_FILE + ".zip.tmp"
 CHECK_SECONDS = 24 * 60 * 60
 # これより少なければ、データの形式が変わったなどで正しく読めていないとみなす
 MIN_BOOKS = 100000
-# 1巻の検索に10秒ほどかかり、回数制限もあるので、1冊ずつ調べる巻の数を抑える
+# 1巻の検索に10秒以上かかり、混雑で断られることもあるので、1冊ずつ調べる巻の数を抑える
 MAX_VOLUME_SEARCHES = 5
 UPDATE_LOCK = threading.Lock()
 COLUMNS = [
@@ -393,30 +393,32 @@ def choose_volume(seed, books, found):
 
 
 def search_missing(asin, books, status, following=False):
-    """抜けている巻を、国会図書館サーチで1巻ずつ調べて返す
+    """抜けている巻を、国会図書館サーチで1巻ずつ調べる。戻り値は(本のリスト, 失敗したか)
 
     following が True なら、データにまだない新刊かもしれない、最後の次の巻も調べる。
     """
     seed = next((b for b in books if b["asin"] == asin), None)
     if not seed:
-        return []
+        return [], False
     title = series.split_title(seed["title"])[0][0]
     added = []
     # 抜けが多いときは、データへの登録が遅れていることの多い新しい巻を優先する
-    numbers = missing_volumes(books)[-MAX_VOLUME_SEARCHES:]
-    if following and numbers:
+    missing = missing_volumes(books)[-MAX_VOLUME_SEARCHES:]
+    numbers = list(missing)
+    if following and missing:
         numbers.append(int(max(b["number"] or 0 for b in books)) + 1)
     for number in numbers:
         status("国会図書館サーチで{}巻を検索中".format(number))
         try:
-            found = series.search_volume(title, number)
+            # 次の巻は出ていないことも多いので、断られたら待たずに諦める
+            found = series.search_volume(title, number, number in missing)
         except Exception as e:
-            print("抜けている巻を検索できませんでした:", type(e).__name__, e)
-            break
+            print("{}巻を検索できませんでした:".format(number), type(e).__name__, e)
+            return added, number in missing
         book = choose_volume(seed, books, found)
         if book:
             added.append(book)
-    return added
+    return added, False
 
 
 def find_series(asin, status):
@@ -427,33 +429,37 @@ def find_series(asin, status):
         books = find_local(asin)
         if books and not missing_volumes(books):
             return books, None
-    # 抜けが少なければ、時間がかかって断られやすいシリーズ全体の検索より先に、その巻だけを調べる
-    few = bool(books) and len(missing_volumes(books)) <= MAX_VOLUME_SEARCHES
-    if few:
-        books += search_missing(asin, books, status, following=True)
+    # 抜けが1巻だけなら、時間がかかって断られやすいシリーズ全体の検索より先に、その巻だけを調べる
+    # 2巻以上なら、まとめて調べたほうが問い合わせの回数が少なく、断られにくい
+    failed = False
+    single = bool(books) and len(missing_volumes(books)) == 1
+    if single:
+        added, failed = search_missing(asin, books, status, following=True)
+        books += added
         books.sort(key=lambda b: (b["number"] or 0, b["asin"]))
         if not missing_volumes(books):
             return books, None
-    status("国会図書館サーチでシリーズを検索中")
-    failed = False
-    try:
-        found = series.find_series(asin)
-    except Exception as e:
-        if not books:
-            raise
-        # 抜けている巻を補えないだけなので、PCのデータの結果は表示する
-        print("国会図書館サーチで補えませんでした:", type(e).__name__, e)
-        found = []
-        failed = True
+    found = []
+    # 断られた直後は、続けて問い合わせない
+    if not failed:
+        status("国会図書館サーチでシリーズを検索中")
+        try:
+            found = series.find_series(asin)
+        except Exception as e:
+            if not books:
+                raise
+            # 抜けている巻を補えないだけなので、PCのデータの結果は表示する
+            print("国会図書館サーチで補えませんでした:", type(e).__name__, e)
+            failed = True
     # PCのデータにない巻だけを足す
     numbers = {b["number"] for b in books}
     asins = {b["asin"] for b in books}
     books += [
         b for b in found if b["asin"] not in asins and b["number"] not in numbers
     ]
-    # 回数制限などで断られた直後は、続けて問い合わせない
-    if not failed and not few:
-        books += search_missing(asin, books, status)
+    if not failed and not single:
+        added, failed = search_missing(asin, books, status)
+        books += added
     books.sort(key=lambda b: (b["number"] or 0, b["asin"]))
     missing = missing_volumes(books)
     if not missing:
@@ -461,6 +467,11 @@ def find_series(asin, status):
     shown = "、".join(str(n) for n in missing[:10]) + "巻"
     if len(missing) > 10:
         shown += "など{}冊".format(len(missing))
+    if failed:
+        return books, (
+            "{}は、国会図書館サーチが混み合っているなどの理由で調べられませんでした。"
+            "しばらく待ってから、もう一度検索してください".format(shown)
+        )
     return books, "{}は見つかりませんでした".format(shown)
 
 
