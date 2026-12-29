@@ -3,6 +3,7 @@ import json
 import flet as ft
 
 import camera
+import key_focus
 import util
 from booklog import Booklog
 from cosmos import Cosmos
@@ -39,6 +40,12 @@ def main(page: ft.Page):
             return tab.tabs[tab.selected_index].content
 
         camera.CameraPanel(page, get_view)
+        groups = [tab.content.content for tab in tabs.tabs]
+        focus = key_focus.KeyFocus(
+            page, [tab.content for group in groups for tab in group.tabs], get_view
+        )
+        for control in [tabs, *groups]:
+            control.on_change = lambda _: focus.focus()
         util.window_on_top(page)
 
 
