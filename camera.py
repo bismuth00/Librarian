@@ -16,7 +16,7 @@ MAX_CAMERAS = 4
 PREVIEW_WIDTH = 640
 PREVIEW_HEIGHT = 360
 TABLE_WIDTH = 1040
-TABLE_HEIGHT = 300
+TABLE_HEIGHT = 260
 PREVIEW_INTERVAL = 1 / 15
 
 
@@ -118,24 +118,21 @@ class CameraDialog:
             title=ft.Text("カメラで読み取り"),
             content=ft.Column(
                 [
-                    ft.Row(
-                        [
-                            ft.Container(
-                                self.image,
-                                width=PREVIEW_WIDTH,
-                                height=PREVIEW_HEIGHT,
-                                bgcolor=ft.Colors.BLACK,
-                            ),
-                            ft.Container(self.status, expand=True),
-                        ],
+                    ft.Container(
+                        self.image,
                         width=TABLE_WIDTH,
-                        spacing=24,
+                        height=PREVIEW_HEIGHT,
+                        bgcolor=ft.Colors.BLACK,
+                        border_radius=8,
+                        alignment=ft.alignment.center,
                     ),
+                    self.status,
                     ft.Column(
                         [self.table], height=TABLE_HEIGHT, scroll=ft.ScrollMode.AUTO
                     ),
                 ],
                 tight=True,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             ),
             actions=[self.switch_button, self.close_button],
         )
