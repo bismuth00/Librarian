@@ -44,8 +44,16 @@ def main(page: ft.Page):
         focus = key_focus.KeyFocus(
             page, [tab.content for group in groups for tab in group.tabs], get_view
         )
+
+        def on_change(_):
+            focus.focus()
+            view = get_view()
+            # 開いたときに読み込みを始めるタブがある
+            if hasattr(view, "on_open"):
+                view.on_open()
+
         for control in [tabs, *groups]:
-            control.on_change = lambda _: focus.focus()
+            control.on_change = on_change
         util.window_on_top(page)
 
 

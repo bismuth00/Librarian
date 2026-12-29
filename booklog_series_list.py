@@ -13,6 +13,11 @@ class BooklogSeriesList(ft.Column):
         self.search_books = search_books
         self.series = None
 
+    def on_open(self):
+        """タブを開いたときに呼ばれる。まだ読み込んでいなければ、一覧を表示する"""
+        if self.series is None:
+            self.show(False)
+
     def build(self):
         self.table = util.BookTable(
             self.page, ["number", "title", "count", "categories"]
@@ -108,6 +113,7 @@ class BooklogSeriesList(ft.Column):
                     if error:
                         util.open_error_dialog(self.page, error)
 
+        self.show = show
         self.text = ft.TextField(
             label="シリーズ名 or ISBN or ASIN",
             on_submit=lambda _: show(False),
@@ -119,9 +125,9 @@ class BooklogSeriesList(ft.Column):
                     [
                         ft.Column(col=10, controls=[self.text]),
                         ft.FilledButton(
-                            "データ取得",
+                            "更新",
                             col=2,
-                            icon=ft.Icons.DOWNLOAD,
+                            icon=ft.Icons.REFRESH,
                             on_click=lambda _: show(True),
                         ),
                     ],
