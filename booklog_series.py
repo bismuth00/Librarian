@@ -31,7 +31,7 @@ class BooklogSeries(ft.Column):
                     cells=[
                         ft.DataCell(ft.Text(book["volume"], selectable=True)),
                         ft.DataCell(ft.Text(book["title"], selectable=True)),
-                        ft.DataCell(ft.Text(book["asin"], selectable=True)),
+                        ft.DataCell(util.CopyableText(book["asin"])),
                         ft.DataCell(ft.Text(category, selectable=True, color=color)),
                     ]
                 )
