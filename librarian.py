@@ -2,6 +2,7 @@ import json
 
 import flet as ft
 
+import camera
 import util
 from booklog import Booklog
 from cosmos import Cosmos
@@ -32,6 +33,12 @@ def main(page: ft.Page):
             ],
         )
         page.add(tabs)
+
+        def get_view():
+            tab = tabs.tabs[tabs.selected_index].content.content
+            return tab.tabs[tab.selected_index].content
+
+        camera.CameraPanel(page, get_view)
         util.window_on_top(page)
 
 

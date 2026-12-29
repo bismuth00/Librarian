@@ -2,7 +2,6 @@ import subprocess
 from returns.pipeline import is_successful
 import flet as ft
 import re
-import camera
 import util
 
 
@@ -50,12 +49,6 @@ class BooklogExlibris(ft.Column):
                 control.focus()
                 self.page.update()
 
-        def proc_camera(isbn):
-            book = lookup(util.isbn_to_asin(isbn))
-            add_row(book)
-            self.table.update()
-            return book
-
         def clear():
             self.table.rows.clear()
             self.text.focus()
@@ -82,15 +75,7 @@ class BooklogExlibris(ft.Column):
                 ft.ResponsiveRow(
                     [
                         ft.Text(
-                            "検索履歴", col=9, theme_style=ft.TextThemeStyle.TITLE_LARGE
-                        ),
-                        ft.FilledButton(
-                            "カメラ",
-                            col=1,
-                            icon=ft.Icons.PHOTO_CAMERA,
-                            on_click=lambda _: camera.CameraDialog(
-                                self.page, proc_camera
-                            ).open(),
+                            "検索履歴", col=10, theme_style=ft.TextThemeStyle.TITLE_LARGE
                         ),
                         ft.FilledButton(
                             "コピー",
