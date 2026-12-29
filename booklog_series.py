@@ -1,18 +1,33 @@
 import flet as ft
 import manga_db
 import series
+import shelf_series
 import util
 
 UNREGISTERED = util.UNREGISTERED
+# 同じ巻の登録済みの版も一覧にあるときに、もう一方の版のカテゴリの欄に表示する
+DUPLICATE = "別の版で登録済み"
 CHUNK = 24
 MAX_CANDIDATES = 50
 
 
 class BooklogSeries(ft.Column):
-    def __init__(self, page, driver):
+    def __init__(self, page, driver, shelf):
         super().__init__()
         self.page = page
         self.driver = driver
+        self.shelf = shelf
+
+    def find_owned(self, books, categories, wait):
+        """未登録の本のうち、同じ巻の別の版が本棚にあるものを {ASIN: 本棚の本} で返す"""
+        books = [b for b in books if categories.get(b["asin"]) == UNREGISTERED]
+        if not books:
+            return {}
+        wait.status("別の版の登録を確認中")
+        shelf = self.shelf.load(
+            lambda current, total: wait.progress("冊を読み込みました", current, total)
+        )
+        return shelf_series.find_other_editions(books, shelf)
 
     def build(self):
         self.table = ft.DataTable(
@@ -25,15 +40,24 @@ class BooklogSeries(ft.Column):
         )
         self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
-        def append(book, category):
-            color = ft.Colors.ERROR if category == UNREGISTERED else None
+        def append(book, category, other=None):
+            color = {UNREGISTERED: ft.Colors.ERROR, DUPLICATE: ft.Colors.OUTLINE}.get(
+                category
+            )
+            tooltip = other and "登録済みの版: {} {}".format(
+                other["asin"], other["title"]
+            )
             self.table.rows.append(
                 ft.DataRow(
                     cells=[
                         ft.DataCell(ft.Text(book["volume"], selectable=True)),
                         ft.DataCell(ft.Text(book["title"], selectable=True)),
                         ft.DataCell(util.CopyableText(book["asin"])),
-                        ft.DataCell(ft.Text(category, selectable=True, color=color)),
+                        ft.DataCell(
+                            ft.Text(
+                                category, selectable=True, color=color, tooltip=tooltip
+                            )
+                        ),
                     ]
                 )
             )
@@ -66,9 +90,9 @@ class BooklogSeries(ft.Column):
                     if not books:
                         error = "本が見つかりませんでした"
                         return
-                    self.table.rows.clear()
                     owned = 0
                     failed = 0
+                    duplicated = 0
                     categories = {}
                     asins = [b["asin"] for b in books]
                     for i in range(0, len(asins), CHUNK):
@@ -76,15 +100,29 @@ class BooklogSeries(ft.Column):
                         categories |= util.get_registered_categories(
                             self.driver, asins[i : i + CHUNK]
                         )
+                    others = self.find_owned(books, categories, wait)
+                    self.table.rows.clear()
+                    # 同じ巻を 2 回数えないよう、登録済みとして数えた本を覚えておく
+                    counted = set(asins)
                     for book in books:
                         category = categories.get(book["asin"]) or "エラー"
+                        other = others.get(book["asin"])
+                        if other and other["asin"] in counted:
+                            category = DUPLICATE
+                        elif other:
+                            counted.add(other["asin"])
+                            category = "{} (別の版)".format(other["category"])
                         failed += category == "エラー"
-                        owned += category not in (UNREGISTERED, "エラー")
-                        append(book, category)
-                    self.summary.value = "検索結果 {}冊(登録済み {} / 未登録 {}{})".format(
+                        duplicated += category == DUPLICATE
+                        owned += category not in (UNREGISTERED, "エラー", DUPLICATE)
+                        append(book, category, other)
+                    self.summary.value = "検索結果 {}冊(登録済み {} / 未登録 {}{}{})".format(
                         len(books),
                         owned,
-                        len(books) - owned - failed,
+                        len(books) - owned - failed - duplicated,
+                        " / 登録済みの巻の別の版 {}".format(duplicated)
+                        if duplicated
+                        else "",
                         " / エラー {}".format(failed) if failed else "",
                     )
                     if note:
