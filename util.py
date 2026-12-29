@@ -354,15 +354,19 @@ class BookTable(ft.DataTable):
     MIN_TITLE_WIDTH = 200
 
     def __init__(self, page, columns, width=None):
+        self.names = columns
+        self.fixed_width = width
+        self.widths = self.calc_widths(width or page.width)
         super().__init__(
-            columns=[ft.DataColumn(ft.Text(self.LABELS[c])) for c in columns],
+            # 1 冊もないときも列の位置が変わらないよう、見出しにも幅を付ける
+            columns=[
+                ft.DataColumn(ft.Text(self.LABELS[c], width=self.widths[c]))
+                for c in columns
+            ],
             column_spacing=self.SPACING,
             horizontal_margin=self.MARGIN,
             width=width,
         )
-        self.names = columns
-        self.fixed_width = width
-        self.widths = self.calc_widths(width or page.width)
         if width is None:
             # イベントの受け手は 1 つしか持てないので、先に登録された処理も呼ぶ
             previous = page.on_resized
@@ -391,6 +395,8 @@ class BookTable(ft.DataTable):
         if widths == self.widths:
             return
         self.widths = widths
+        for name, column in zip(self.names, self.columns):
+            column.label.width = widths[name]
         for row in self.rows:
             for name, cell in zip(self.names, row.cells):
                 cell.content.width = widths[name]
