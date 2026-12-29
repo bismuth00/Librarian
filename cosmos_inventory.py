@@ -198,7 +198,7 @@ class CosmosInventory(ft.Column):
                 ),
                 actions=[
                     ft.TextButton("戻る", on_click=lambda _: self.page.close(dialog)),
-                    ft.FilledButton("保存", on_click=lambda _: save(dialog)),
+                    ft.FilledButton("終了", on_click=lambda _: save(dialog)),
                 ],
             )
             self.page.open(dialog)
