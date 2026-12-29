@@ -9,8 +9,13 @@ import pyocr
 import pyocr.builders
 from PIL import Image
 
+import blurred_barcode
+
 # 文字認識は時間がかかるので、画像の中央だけを対象にする (幅と高さの割合)
 TEXT_AREA = (0.6, 0.5)
+
+# ぼけたバーコードを探す範囲 (幅と高さの割合) と、拡大する倍率
+BLURRED_AREAS = ((0.7, 0.8, 2), (0.42, 0.55, 2), (0.28, 0.36, 3))
 
 TESSERACT = shutil.which("tesseract") or r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 pyocr.tesseract.TESSERACT_CMD = TESSERACT
@@ -69,6 +74,12 @@ def read_barcode(gray, detector):
         for code in codes or ():
             if is_isbn(code):
                 return code
+    # 線がつぶれるほどぼけた画像。離れて小さく写っていても見つかるよう、範囲を狭めながら探す
+    for width, height, scale in BLURRED_AREAS:
+        area = enlarge(crop_center(gray, width, height), scale)
+        isbn = blurred_barcode.read(area, detector)
+        if isbn:
+            return isbn
     return None
 
 
