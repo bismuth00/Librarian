@@ -54,14 +54,10 @@ def open_capture(start):
 
 
 def encode_preview(frame):
-    """表示用に縮小し、文字認識の範囲を枠で示した JPEG を base64 で返す"""
+    """表示用に縮小した JPEG を base64 で返す"""
     h, w = frame.shape[:2]
     scale = min(PREVIEW_WIDTH / w, PREVIEW_HEIGHT / h)
     view = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    h, w = view.shape[:2]
-    dx = int(w * (1 - isbn_reader.TEXT_AREA[0]) / 2)
-    dy = int(h * (1 - isbn_reader.TEXT_AREA[1]) / 2)
-    cv2.rectangle(view, (dx, dy), (w - dx, h - dy), (0, 200, 0), 2)
     _, data = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 75])
     return base64.b64encode(data).decode()
 
@@ -181,7 +177,10 @@ class CameraDialog:
                     if self.switching.is_set():
                         self.switching.clear()
                         save_camera_index(index)
-                    self.set_status("本の裏のバーコードか、ISBN の文字を枠に入れてください")
+                    self.set_status(
+                        "本の裏のバーコードを映してください。"
+                        "バーコードがない本は、ISBN の文字を中央に映してください"
+                    )
                 ok, frame = capture.read()
                 if not ok:
                     # 途中で抜かれたときなど。開き直しを試みる
