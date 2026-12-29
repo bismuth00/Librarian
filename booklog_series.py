@@ -51,17 +51,22 @@ class BooklogSeries(ft.Column):
                 )
             )
 
-        def submit(asin=None):
-            candidates = search(asin)
+        def submit(asins=None):
+            candidates = search(asins)
             if candidates:
                 choose(candidates)
 
-        def search(asin):
-            """検索結果を表示する。シリーズの候補が複数あるときは、表示せずに候補を返す"""
+        def search(asins):
+            """検索結果を表示する。シリーズの候補が複数あるときは、表示せずに候補を返す
+
+            asins は調べるシリーズの本。None なら入力欄の内容で検索する。
+            """
             error = None
             with util.OpenWaitDialog(self.page, "シリーズ検索中…") as wait:
                 try:
-                    if not asin:
+                    if asins:
+                        asin = manga_db.choose_known(asins, wait.status)
+                    else:
                         asin, name = util.parse_query(self.text.value)
                     if not asin:
                         if not series.normalize(name):
@@ -131,7 +136,7 @@ class BooklogSeries(ft.Column):
 
             def select(asin):
                 self.page.close(dialog)
-                submit(asin)
+                submit([asin])
 
             def tile(books):
                 book = books[0]
@@ -175,6 +180,7 @@ class BooklogSeries(ft.Column):
             )
             self.page.open(dialog)
 
+        self.search_books = submit
         self.text = ft.TextField(
             label="書名 or ISBN or ASIN", on_submit=lambda _: submit()
         )
