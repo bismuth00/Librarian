@@ -25,6 +25,9 @@ class BooklogSeries(ft.Column):
         shelf = self.shelf.load(
             lambda current, total: wait.progress("冊を読み込みました", current, total)
         )
+        # 保存した本棚が古いと、未登録になった本そのものが残っていることがある
+        unregistered = {b["asin"] for b in books}
+        shelf = [b for b in shelf if b["asin"] not in unregistered]
         return shelf_series.find_other_editions(books, shelf)
 
     def build(self):
