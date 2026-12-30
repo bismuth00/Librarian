@@ -16,15 +16,12 @@ class BooklogSeries(ft.Column):
         self.driver = driver
         self.shelf = shelf
 
-    def find_owned(self, books, categories, wait):
+    def find_owned(self, books, categories, shelf, wait):
         """未登録の本のうち、同じ巻の別の版が本棚にあるものを {ASIN: 本棚の本} で返す"""
         books = [b for b in books if categories.get(b["asin"]) == UNREGISTERED]
         if not books:
             return {}
         wait.status("別の版の登録を確認中")
-        shelf = self.shelf.load(
-            lambda current, total: wait.progress("冊を読み込みました", current, total)
-        )
         # 保存した本棚が古いと、未登録になった本そのものが残っていることがある
         unregistered = {b["asin"] for b in books}
         shelf = [b for b in shelf if b["asin"] not in unregistered]
@@ -71,7 +68,24 @@ class BooklogSeries(ft.Column):
                         if len(candidates) > 1:
                             return candidates
                         asin = candidates[0][0]["asin"]
-                    books, note = manga_db.find_series(asin, wait.status)
+                    wait.status("本棚を確認中")
+                    shelf = self.shelf.load(
+                        lambda current, total: wait.progress(
+                            "冊を読み込みました", current, total
+                        )
+                    )
+                    shelf_asins = {b["asin"] for b in shelf}
+                    groups = shelf_series.group_shelf(
+                        shelf, manga_db.find_known(list(shelf_asins))
+                    )
+                    # 持っている本がデータになくても、検索結果に出るようにする
+                    books, note = manga_db.find_series(
+                        asin,
+                        wait.status,
+                        lambda books: shelf_series.add_owned(
+                            asin, books, groups, shelf_asins
+                        ),
+                    )
                     if not books:
                         error = "本が見つかりませんでした"
                         return
@@ -85,7 +99,7 @@ class BooklogSeries(ft.Column):
                             self.driver, asins[i : i + CHUNK]
                         )
                     categories = {a: b["category"] for a, b in registered.items() if b}
-                    others = self.find_owned(books, categories, wait)
+                    others = self.find_owned(books, categories, shelf, wait)
                     self.table.rows.clear()
                     shown = set(asins)
                     for book in books:

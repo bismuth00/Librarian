@@ -319,6 +319,22 @@ def choose_known(asins, status):
     return asins[0]
 
 
+def find_known(asins):
+    """PCのデータにある本を {ASIN: 本} で返す。データがまだなければ空にする"""
+    if not read_meta():
+        return {}
+    known = {}
+    with connect() as db:
+        for i in range(0, len(asins), 500):
+            chunk = asins[i : i + 500]
+            where = "asin IN ({})".format(", ".join("?" * len(chunk)))
+            for book in select(db, where, *chunk):
+                # 同じ本が2回登録されていることがあるので、巻の分かるものを使う
+                if book["asin"] not in known or book["number"] is not None:
+                    known[book["asin"]] = book
+    return known
+
+
 def find_local(asin):
     """PCのデータから、ASIN の本と同じシリーズの本を巻の順に返す"""
     with connect() as db:
@@ -394,7 +410,8 @@ def choose_volume(seed, books, found):
         and b["subtitle"] == seed["subtitle"]
         and ("文庫" in b["label"]) == ("文庫" in seed["label"])
         and b["publisher"] == seed["publisher"]
-        and series.creator_names(b) & creators
+        # 「原作, 作画」のように、複数の作者が1つにまとまっていることもある
+        and any(c and c in s for c in series.creator_names(b) for s in creators)
     ]
     # 特装版は通常版と ISBN の番号帯が違うことが多いので、シリーズに多い番号帯の本を選ぶ
     ranges = Counter(b["asin"][:5] for b in books)
@@ -418,7 +435,7 @@ def search_missing(asin, books, status, following=False):
     # 抜けが多いときは、データへの登録が遅れていることの多い新しい巻を優先する
     missing = missing_volumes(books)[-MAX_VOLUME_SEARCHES:]
     numbers = list(missing)
-    if following and missing:
+    if following:
         numbers.append(int(max(b["number"] or 0 for b in books)) + 1)
     for number in numbers:
         status("国会図書館サーチで{}巻を検索中".format(number))
@@ -434,18 +451,26 @@ def search_missing(asin, books, status, following=False):
     return added, False
 
 
-def find_series(asin, status):
-    """同じシリーズの本を巻の順に返す。戻り値は(本のリスト, 注意の文か None)"""
+def find_series(asin, status, add_owned=lambda books: books):
+    """同じシリーズの本を巻の順に返す。戻り値は(本のリスト, 注意の文か None)
+
+    add_owned は、検索結果に本棚の同じシリーズの本を加えて返す関数。
+    """
     books = []
+    missing = []
     if prepare(status):
         status("PCのデータでシリーズを検索中")
         books = find_local(asin)
-        if books and not missing_volumes(books):
-            return books, None
+        if books:
+            missing = missing_volumes(books)
+            books = add_owned(books)
+            if not missing and not missing_volumes(books):
+                return books, None
     # 抜けが1巻だけなら、時間がかかって断られやすいシリーズ全体の検索より先に、その巻だけを調べる
     # 2巻以上なら、まとめて調べたほうが問い合わせの回数が少なく、断られにくい
+    # 本棚の本で抜けが埋まっても、データが遅れているなら新しい巻もないことが多いので調べる
     failed = False
-    single = bool(books) and len(missing_volumes(books)) == 1
+    single = bool(books) and max(len(missing), len(missing_volumes(books))) <= 1
     if single:
         added, failed = search_missing(asin, books, status, following=True)
         books += added
@@ -473,6 +498,7 @@ def find_series(asin, status):
     if not failed and not single:
         added, failed = search_missing(asin, books, status)
         books += added
+    books = add_owned(books)
     books.sort(key=lambda b: (b["number"] or 0, b["asin"]))
     missing = missing_volumes(books)
     if not missing:

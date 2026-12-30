@@ -1,5 +1,6 @@
 """ブクログの本棚にある本を、書名からシリーズごとにまとめる"""
 
+import os
 import re
 import unicodedata
 from collections import Counter, defaultdict
@@ -28,8 +29,10 @@ PATTERNS = [
         # 題名 2026、題名 三
         r"(.+?)\s+({})巻?$".format(NUMBER),
         BEFORE_SUBTITLE.pattern,
-        # 題名 上、題名上巻
-        r"(.+?)(?:\s+(?=.巻?$)|(?=.巻$))([上中下前後])巻?$",
+        # 題名 上、題名上巻、題名 前編
+        r"(.+?)(?:\s+(?=.[巻編]?$)|(?=.巻$))([上中下前後])[巻編]?$",
+        # 題名 上 シリーズ名
+        r"(.+?)\s+([上中下])\s+\S",
         # 題名 II。英字の題名の一部と区別できるよう、英字の直後は除く
         r"(.*[^A-Za-z\s])\s*(I{1,3}|IV|VI{0,3})$",
     )
@@ -47,6 +50,12 @@ def split_title(title):
 
     巻は数値で返す。書名に巻がないときや、巻の分からないときは None になる。
     """
+    name, volume = split_volume(title)
+    return name, series.parse_volume(volume)
+
+
+def split_volume(title):
+    """書名をシリーズ名と、「3」「上」のような巻の表記に分ける。巻がなければ空文字にする"""
     title = unicodedata.normalize("NFKC", title).strip()
     title = LABEL_PREFIX.sub("", title)
     title = re.sub(r"\s*<完>|(?<=\))\s*完(?=\s|$)", "", title).strip()
@@ -56,17 +65,17 @@ def split_title(title):
         if number:
             # 「題名 7 (7巻)」のように、巻が 2 回書かれていることがある
             name = re.sub(r"\s+0*{}$".format(number), "", name)
-            return name, series.parse_volume(number)
+            return name, number
         # 「題名 7 副題(上)」の上下は、副題の中での順番
         if m := BEFORE_SUBTITLE.match(name):
             name, part = m.groups()
-        return name.strip(), series.parse_volume(part)
+        return name.strip(), part
     while (m := LABEL.search(title)) and m.start():
         title = title[: m.start()]
     for pattern in PATTERNS:
         if (m := pattern.match(title)) and series.normalize(m.group(1)):
-            return m.group(1).strip(), series.parse_volume(m.group(2))
-    return title, None
+            return m.group(1).strip(), m.group(2)
+    return title, ""
 
 
 def name_key(name):
@@ -75,27 +84,193 @@ def name_key(name):
     return key or name
 
 
-def group_books(shelf):
-    """2 冊以上あるシリーズを、冊数の多い順に返す"""
+def to_entry(book, known):
+    """本棚の本に、シリーズ名と巻を付ける。書名で巻が分からなければ、PCのデータの巻を使う"""
+    name, volume = split_volume(book["title"])
+    number = series.parse_volume(volume)
+    if number is None and known:
+        volume, number = known["volume"], known["number"]
+    return {"book": book, "name": name, "volume": volume, "number": number}
+
+
+def is_first_volume(entry, numbers, known):
+    """「題名」と「題名 2」のように、1巻だけ書名に巻がない本かどうかを返す"""
+    if entry["number"] is not None or not numbers or None in numbers:
+        return False
+    return min(numbers) > 1 and name_key(entry["name"]) in {
+        name_key(t) for t in series.split_title(known["title"])[0]
+    }
+
+
+def can_merge(group, other, known):
+    """名前の違う2つのまとまりが、同じシリーズの別々の巻かどうかを返す
+
+    公開データの題名は、編や版が違っても同じことがある。同じ巻が両方にあれば、
+    「本編」と「外伝」のような別のシリーズとみなす。
+    """
+    numbers = [e["number"] for e in group]
+    others = [e["number"] for e in other]
+    for entries, rest in ((group, others), (other, numbers)):
+        if None in [e["number"] for e in entries]:
+            if len(entries) > 1:
+                return False
+            data = known[entries[0]["book"]["asin"]]
+            if not is_first_volume(entries[0], rest, data):
+                return False
+    if set(numbers) & set(others):
+        return False
+    # 出版社を移って出し直された別の版をまとめないよう、公開データで同じシリーズか、
+    # 同じ出版社の本があるときだけまとめる
+    data, rest = (
+        [known[e["book"]["asin"]] for e in entries if e["book"]["asin"] in known]
+        for entries in (group, other)
+    )
+    return any(
+        {d[key] for d in data if d[key]} & {d[key] for d in rest if d[key]}
+        for key in ("series", "publisher")
+    )
+
+
+def merge_groups(groups, known):
+    """書名の表記が巻によって違うシリーズを、PCのデータの題名と作者を使って1つにまとめる"""
+    links = defaultdict(set)
+    for key, group in groups.items():
+        for entry in group:
+            data = known.get(entry["book"]["asin"])
+            if not data:
+                continue
+            names = series.creator_names(data) | set(entry["book"]["authors"])
+            for title in series.title_keys(data["title"]):
+                for name in names:
+                    links[title, author.author_key(name)].add(key)
+    parents = {key: key for key in groups}
+
+    def find(key):
+        while parents[key] != key:
+            key = parents[key]
+        return key
+
+    for _, keys in sorted(links.items()):
+        # 冊数の多いまとまりに、ほかのまとまりを加えていく
+        keys = {find(key) for key in keys}
+        first, *rest = sorted(keys, key=lambda k: (-len(groups[k]), k))
+        for key in rest:
+            if can_merge(groups[first], groups[key], known):
+                for entry in groups[first] + groups[key]:
+                    # 巻のない本をまとめるのは、それが1巻のときだけ
+                    if entry["number"] is None:
+                        entry.update(volume="1", number=1.0)
+                groups[first] = groups[first] + groups.pop(key)
+                parents[key] = first
+    return groups
+
+
+def group_shelf(shelf, known):
+    """本棚の本をシリーズごとにまとめ、巻の順に並べたリストを返す。1 冊だけのものも含む
+
+    known は manga_db.find_known で調べた、PCのデータにある本。
+    """
     groups = defaultdict(list)
     for book in shelf:
-        name, number = split_title(book["title"])
-        order = float("inf") if number is None else number
-        groups[name_key(name)].append((order, book["asin"], name, book))
+        entry = to_entry(book, known.get(book["asin"]))
+        groups[name_key(entry["name"])].append(entry)
+    groups = merge_groups(dict(groups), known)
+    for group in groups.values():
+        unknown = [e for e in group if e["number"] is None]
+        numbers = {e["number"] for e in group}
+        # 巻のない本が1冊だけで、2巻があって1巻がなければ、その本が1巻
+        if len(unknown) == 1 and 2 in numbers and 1 not in numbers:
+            unknown[0].update(volume="1", number=1.0)
+        group.sort(
+            key=lambda e: (
+                float("inf") if e["number"] is None else e["number"],
+                e["book"]["asin"],
+            )
+        )
+    return list(groups.values())
+
+
+def choose_title(names):
+    """巻によって違うシリーズ名のうち、いちばん多いものを返す"""
+    (title, count), *_ = Counter(names).most_common(1)
+    # 「編集王 夢の砦」のように、どの巻にも違う副題が付いていれば、共通の部分を使う
+    prefix = os.path.commonprefix(names).strip()
+    if count == 1 and len(series.normalize(prefix)) > 1:
+        return prefix
+    return title
+
+
+def group_books(shelf, known):
+    """2 冊以上あるシリーズを、冊数の多い順に返す"""
     result = [
         {
-            # 表記が巻によって違うときは、いちばん多いものを使う
-            "title": Counter(name for *_, name, _ in group).most_common(1)[0][0],
+            "title": choose_title([e["name"] for e in group]),
             "count": len(group),
             # 冊数の多いカテゴリから順に (カテゴリ, 冊数) を並べる
-            "categories": Counter(b["category"] for *_, b in group).most_common(),
-            # 巻の順に並べる
-            "asins": [asin for _, asin, *_ in sorted(group, key=lambda b: b[:2])],
+            "categories": Counter(e["book"]["category"] for e in group).most_common(),
+            "asins": [e["book"]["asin"] for e in group],
         }
-        for group in groups.values()
+        for group in group_shelf(shelf, known)
         if len(group) > 1
     ]
     return sorted(result, key=lambda s: (-s["count"], name_key(s["title"])))
+
+
+def find_group(asin, books, groups):
+    """検索したシリーズの本棚でのまとまりを返す。asin は検索に使った本、books は検索結果"""
+    for group in groups:
+        if any(e["book"]["asin"] == asin for e in group):
+            return group
+    titles = {name_key(t) for b in books for t in series.split_title(b["title"])[0]}
+    creators = {author.author_key(c) for b in books for c in series.creator_names(b)}
+    asins = {b["asin"] for b in books}
+
+    def is_same_series(group):
+        # 検索結果に別のシリーズの本が少しだけ混ざることがあるので、半分以上を条件にする
+        if 2 * sum(e["book"]["asin"] in asins for e in group) >= len(group):
+            return True
+        return any(
+            name_key(e["name"]) in titles
+            and creators & {author.author_key(a) for a in e["book"]["authors"]}
+            for e in group
+        )
+
+    return max(filter(is_same_series, groups), key=len, default=[])
+
+
+def add_owned(asin, books, groups, shelf_asins):
+    """検索結果に、同じシリーズの本棚の本のうち、入っていないものを加えて返す"""
+    group = find_group(asin, books, groups)
+    volumes = {e["book"]["asin"]: (e["volume"], e["number"]) for e in group}
+    # 1巻だけ書名に巻がないときなど、検索結果で巻の分からない本は、本棚のほうの巻を使う
+    for book in books:
+        if book["number"] is None and book["asin"] in volumes:
+            book["volume"], book["number"] = volumes[book["asin"]]
+    shown = {b["asin"] for b in books}
+    added = [
+        {
+            "asin": e["book"]["asin"],
+            "title": e["book"]["title"],
+            "subtitle": "",
+            "volume": e["volume"],
+            "number": e["number"],
+            "creator": "",
+            "creators": e["book"]["authors"],
+            "publisher": "",
+            "label": "",
+        }
+        for e in group
+        if e["book"]["asin"] not in shown
+    ]
+    # 加えた本と同じ巻の別の版は、持っている本があるので除く。
+    # ISBN の先頭は出版社ごとに決まっている
+    owned = {(b["number"], b["asin"][:3]) for b in added if b["number"] is not None}
+    books = [
+        b
+        for b in books
+        if b["asin"] in shelf_asins or (b["number"], b["asin"][:3]) not in owned
+    ]
+    return sorted(books + added, key=lambda b: (b["number"] or 0, b["asin"]))
 
 
 def find_other_editions(books, shelf):
