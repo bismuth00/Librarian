@@ -271,9 +271,10 @@ def add_owned(asin, books, groups, shelf_asins):
         for e in group
         if e["book"]["asin"] not in shown
     ]
-    # 加えた本と同じ巻の別の版は、持っている本があるので除く。
-    # ISBN の先頭は出版社ごとに決まっている
-    owned = {(b["number"], b["asin"][:3]) for b in added if b["number"] is not None}
+    # 持っている本と同じ巻の別の版は除く。ISBN の先頭は出版社ごとに決まっている
+    owned = {
+        (e["number"], e["book"]["asin"][:3]) for e in group if e["number"] is not None
+    }
     books = [
         b
         for b in books
