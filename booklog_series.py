@@ -129,7 +129,11 @@ class BooklogSeries(ft.Column):
                     change()
                     self.page.update()
 
+            asked = False
+
             def status(message):
+                nonlocal asked
+                asked = True
                 update(lambda: show_banner(message + SEARCHING))
 
             try:
@@ -154,6 +158,10 @@ class BooklogSeries(ft.Column):
                     before = len(self.table.rows)
                     show(found, latest, shelf)
                     added = len(self.table.rows) - before
+                    # 問い合わせていなければすぐに終わるので、検索したことは知らせない
+                    if not asked:
+                        show_banner(note or "", ft.Icons.INFO_OUTLINE)
+                        return
                     messages = ["検索が終わりました。"]
                     if added > 0:
                         messages.append("新しく{}冊が見つかりました。".format(added))
@@ -239,10 +247,7 @@ class BooklogSeries(ft.Column):
                         self.shown += 1
                         number = self.shown
                         show(books, registered, shelf)
-                        if background:
-                            show_banner("続きや抜けた巻を確認中" + SEARCHING)
-                        else:
-                            show_banner(note or "", ft.Icons.INFO_OUTLINE)
+                        show_banner(note or "", ft.Icons.INFO_OUTLINE)
                     if background:
                         job = (
                             number,
