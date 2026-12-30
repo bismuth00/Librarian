@@ -6,6 +6,7 @@ from selenium.common.exceptions import TimeoutException, WebDriverException
 import author
 import flet as ft
 import re
+import shelf_series
 import time
 import util
 
@@ -83,7 +84,9 @@ class BooklogInventory(ft.Column):
                 else:
                     show("")
                 wait.status("{}冊を表示しています".format(len(books)))
-                for book in books:
+                for book in sorted(
+                    books, key=lambda b: shelf_series.title_order(b["title"])
+                ):
                     add_row(
                         book["asin"],
                         book["title"],

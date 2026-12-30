@@ -1,7 +1,9 @@
 from collections import Counter
 from datetime import date
+import re
 import flet as ft
 import cosmos_store
+import shelf_series
 import util
 
 FILTER_ALL = "all"
@@ -11,6 +13,12 @@ LOCATION_NONE = "不明"
 
 def get_location(book):
     return book.get("location") or LOCATION_NONE
+
+
+def book_order(book):
+    """書名と巻の順に並べるための値を返す。同じ書名の本は、管理番号の小さい順にする"""
+    number = [int(n) for n in re.findall(r"[0-9]+", book["class_id"])]
+    return shelf_series.title_order(book["title"]), number, book["class_id"]
 
 
 def match_book(book, text):
@@ -75,7 +83,10 @@ class CosmosInventory(ft.Column):
             self.table.rows.clear()
             self.checks.clear()
             self.candidates.controls.clear()
-            targets = [(k, b) for k, b in self.books.items() if is_target(b)]
+            targets = sorted(
+                ((k, b) for k, b in self.books.items() if is_target(b)),
+                key=lambda item: book_order(item[1]),
+            )
             # 時間がかかるのは一覧の描画で、途中経過は取れないため件数だけ示す
             wait.status("{}件を表示しています".format(len(targets)))
             for key, book in targets:

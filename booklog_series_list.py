@@ -8,14 +8,6 @@ import shelf_series
 import util
 
 
-# 平仮名を片仮名にする表。「きんぐだむ」と打っても「キングダム」が見つかるようにする
-KATAKANA = {code: code + 0x60 for code in range(ord("ぁ"), ord("ゖ") + 1)}
-
-
-def search_key(name):
-    return shelf_series.name_key(name).translate(KATAKANA)
-
-
 class BooklogSeriesList(ft.Column):
     def __init__(self, page, shelf, search_books):
         super().__init__()
@@ -68,7 +60,7 @@ class BooklogSeriesList(ft.Column):
             """シリーズ名の一部か、シリーズに含まれる本で絞り込む"""
             if asin:
                 return [asin in s["asins"] for s in self.series]
-            matches = [search_key(name) in key for key in self.keys]
+            matches = [shelf_series.search_key(name) in key for key in self.keys]
             # 「きんg」のような、ローマ字で入力している途中の文字は除いて探す
             typing = re.fullmatch(r"(.*[ぁ-ゖァ-ヺー])[a-zA-Z]{1,3}", name)
             if typing and not any(matches):
@@ -135,7 +127,7 @@ class BooklogSeriesList(ft.Column):
                         rows = [create_row(item) for item in found]
                         with self.lock:
                             self.series = found
-                            self.keys = [search_key(s["title"]) for s in found]
+                            self.keys = [shelf_series.search_key(s["title"]) for s in found]
                             self.table.rows[:] = rows
                             self.applied = None
                     with self.lock:
