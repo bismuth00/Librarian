@@ -363,6 +363,19 @@ class CopyableText(ft.Row):
         self.value = value
 
 
+class TextWithButton(ft.Row):
+    """一覧の文字列のすぐ右にボタンを置いたもの。ft.Text と同じく value で値を読める
+
+    長い文字列は、ボタンの分だけ狭くして省略する。
+    """
+
+    def __init__(self, text, button):
+        super().__init__([text, button], spacing=4, width=text.width)
+        text.width = None
+        text.expand = text.expand_loose = True
+        self.value = text.value
+
+
 class ScrollPosition:
     """スクロールする部品の位置を覚えておき、タブを開き直したときに元の位置に戻す
 

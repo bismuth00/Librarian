@@ -41,22 +41,13 @@ class BooklogSeriesList(ft.Column):
                 }
             )
             cells[-1].content.tooltip = "\n".join(names)
-            # シリーズ名のすぐ右にボタンを置く。長いシリーズ名は、ボタンの分だけ狭くして省略する
-            cell = cells[1]
-            name = cell.content
-            name.width = None
-            name.expand = name.expand_loose = True
-            cell.content = ft.Row(
-                [
-                    name,
-                    util.SmallButton(
-                        ft.Icons.SEARCH,
-                        "シリーズ検索",
-                        lambda _: self.search_books(item["asins"]),
-                    ),
-                ],
-                spacing=4,
-                width=self.table.widths["title"],
+            cells[1].content = util.TextWithButton(
+                cells[1].content,
+                util.SmallButton(
+                    ft.Icons.SEARCH,
+                    "シリーズ検索",
+                    lambda _: self.search_books(item["asins"]),
+                ),
             )
             self.table.rows.append(util.BookListRow(cells))
 

@@ -6,10 +6,13 @@ import util
 
 
 class BooklogExlibris(ft.Column):
-    def __init__(self, page, driver):
+    def __init__(self, page, driver, search_series, search_author):
         super().__init__()
         self.page = page
         self.driver = driver
+        # 本の ASIN を渡すと、シリーズ検索や作者検索のタブで検索する関数
+        self.search_series = search_series
+        self.search_author = search_author
 
     def build(self):
         self.table = util.BookTable(
@@ -27,7 +30,7 @@ class BooklogExlibris(ft.Column):
                     "category": "",
                 }
             try:
-                return util.get_book_info(self.driver, asin)
+                return {**util.get_book_info(self.driver, asin), "found": True}
             except:
                 return {
                     "asin": asin,
@@ -37,7 +40,21 @@ class BooklogExlibris(ft.Column):
                 }
 
         def add_row(book):
-            self.table.rows.insert(0, self.table.create_row(book))
+            row = self.table.create_row(book)
+            # 本が見つからなかった行には、検索のボタンを付けない
+            if book.get("found"):
+                add_button(row.cells[2], "シリーズ検索", self.search_series, book)
+                if book["author"].strip():
+                    add_button(row.cells[3], "作者検索", self.search_author, book)
+            self.table.rows.insert(0, row)
+
+        def add_button(cell, tooltip, search, book):
+            cell.content = util.TextWithButton(
+                cell.content,
+                util.SmallButton(
+                    ft.Icons.SEARCH, tooltip, lambda _: search(book["asin"])
+                ),
+            )
 
         def submit(control):
             with util.OpenWaitDialog(self.page, "書籍情報取得中…") as wait:
