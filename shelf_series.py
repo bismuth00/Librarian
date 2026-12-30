@@ -44,6 +44,9 @@ LABEL_PREFIX = re.compile(r"^\S+コミックス\s+(?=\S)")
 # 「刑事(デカ)」のような読みがな。付いている巻と付いていない巻がある
 READING = re.compile(r"\s*\([ぁ-ゖァ-ヺー・]+\)")
 
+# 平仮名を片仮名にする表。「きんぐだむ」と打っても「キングダム」が見つかるようにする
+KATAKANA = {code: code + 0x60 for code in range(ord("ぁ"), ord("ゖ") + 1)}
+
 
 def split_title(title):
     """書名をシリーズ名と巻に分ける。レーベルと、巻より後ろの副題は除く
@@ -82,6 +85,17 @@ def name_key(name):
     """表記の揺れをなくして、同じシリーズかどうかを比べられるようにする"""
     key = series.normalize(READING.sub("", name)).translate(author.VARIANTS)
     return key or name
+
+
+def search_key(name):
+    """name_key から、さらに平仮名と片仮名の違いをなくす"""
+    return name_key(name).translate(KATAKANA)
+
+
+def title_order(title):
+    """書名と巻の順に並べるための値を返す。巻のない本は、同じ書名の先頭に置く"""
+    name, number = split_title(title)
+    return search_key(name), -1 if number is None else number, title
 
 
 def to_entry(book, known):
