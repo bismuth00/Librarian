@@ -67,6 +67,8 @@ class BooklogExlibris(ft.Column):
             min_lines=1,
             max_lines=5,
         )
+        scroller = util.ScrollColumn(ft.SelectionArea(self.table))
+        self.scroll_position = util.ScrollPosition(scroller)
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
@@ -91,11 +93,6 @@ class BooklogExlibris(ft.Column):
                         ),
                     ]
                 ),
-                ft.Column(
-                    controls=[ft.SelectionArea(self.table)],
-                    scroll=ft.ScrollMode.AUTO,
-                    expand=True,
-                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                ),
+                scroller,
             ]
         )

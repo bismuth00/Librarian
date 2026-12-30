@@ -80,6 +80,7 @@ class BooklogAuthor(ft.Column):
                     self.table.rows.clear()
                     for book in books:
                         append(book)
+                    self.scroll_position.reset()
                     self.summary.value = "検索結果 {}冊({})".format(
                         len(books), condition
                     )
@@ -104,17 +105,14 @@ class BooklogAuthor(ft.Column):
         self.text = ft.TextField(
             label="作者名 or ISBN or ASIN", on_submit=lambda _: submit()
         )
+        scroller = util.ScrollColumn(ft.SelectionArea(self.table))
+        self.scroll_position = util.ScrollPosition(scroller)
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 self.text,
                 ft.Divider(),
                 self.summary,
-                ft.Column(
-                    controls=[ft.SelectionArea(self.table)],
-                    scroll=ft.ScrollMode.AUTO,
-                    expand=True,
-                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                ),
+                scroller,
             ]
         )
