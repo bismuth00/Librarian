@@ -538,6 +538,7 @@ class BookList(BookColumns, ft.Column):
 
     ft.DataTable は、見えていない行も含めて、タブを開くたびにすべて描き直す。
     ft.ListView は、行の高さがそろっていれば、見えている行だけを描く。
+    rows にすべての行を入れ、show_rows で表示する行を選ぶ。
     """
 
     ROW_HEIGHT = 48
@@ -547,6 +548,7 @@ class BookList(BookColumns, ft.Column):
         self.init_columns(page, columns)
         for label in self.labels:
             label.theme_style = ft.TextThemeStyle.TITLE_SMALL
+        self.rows = []
         self.view = ft.ListView(item_extent=self.ROW_HEIGHT, expand=True)
         super().__init__(
             [
@@ -561,9 +563,13 @@ class BookList(BookColumns, ft.Column):
             expand=True,
         )
 
-    @property
-    def rows(self):
-        return self.view.controls
+    def show_rows(self, matches):
+        """rows のうち、matches の同じ位置が True の行だけを、番号を付け直して表示する"""
+        # visible で隠すと、ft.ListView が、隠した行の分だけ灰色の四角を出してしまう
+        rows = [row for row, match in zip(self.rows, matches) if match]
+        for number, row in enumerate(rows, 1):
+            row.cells[0].content.value = number
+        self.view.controls = rows
 
 
 def open_error_dialog(page, title):

@@ -1,8 +1,19 @@
+import re
+import threading
+
 import flet as ft
 import manga_db
 import series
 import shelf_series
 import util
+
+
+# 平仮名を片仮名にする表。「きんぐだむ」と打っても「キングダム」が見つかるようにする
+KATAKANA = {code: code + 0x60 for code in range(ord("ぁ"), ord("ゖ") + 1)}
+
+
+def search_key(name):
+    return shelf_series.name_key(name).translate(KATAKANA)
 
 
 class BooklogSeriesList(ft.Column):
@@ -13,6 +24,8 @@ class BooklogSeriesList(ft.Column):
         # シリーズの本の ASIN を渡すと、シリーズ検索のタブで検索する関数
         self.search_books = search_books
         self.series = None
+        self.applied = None  # 一覧に反映してある、入力欄の内容
+        self.lock = threading.Lock()
 
     def on_open(self):
         """タブを開いたときに呼ばれる。まだ読み込んでいなければ、一覧を表示する"""
@@ -27,7 +40,7 @@ class BooklogSeriesList(ft.Column):
         self.scroll_position = util.ScrollPosition(self.table.view)
         self.summary = ft.Text("シリーズ一覧", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
-        def append(item):
+        def create_row(item):
             names = [name for name, _ in item["categories"]]
             # いくつかのカテゴリに分かれているときだけ、それぞれの冊数を付ける
             if len(names) > 1:
@@ -49,23 +62,66 @@ class BooklogSeriesList(ft.Column):
                     lambda _: self.search_books(item["asins"]),
                 ),
             )
-            self.table.rows.append(util.BookListRow(cells))
+            return util.BookListRow(cells)
 
         def search(asin, name):
             """シリーズ名の一部か、シリーズに含まれる本で絞り込む"""
             if asin:
-                return [s for s in self.series if asin in s["asins"]]
-            key = shelf_series.name_key(name)
-            return [s for s in self.series if key in shelf_series.name_key(s["title"])]
+                return [asin in s["asins"] for s in self.series]
+            matches = [search_key(name) in key for key in self.keys]
+            # 「きんg」のような、ローマ字で入力している途中の文字は除いて探す
+            typing = re.fullmatch(r"(.*[ぁ-ゖァ-ヺー])[a-zA-Z]{1,3}", name)
+            if typing and not any(matches):
+                return search(None, typing[1])
+            return matches
+
+        def apply():
+            """入力欄の内容で一覧を絞り込む。見つからなければ、その理由を返す"""
+            error = None
+            query = self.text.value
+            matches = [False] * len(self.series)
+            condition = ""
+            try:
+                asin, name = util.parse_query(query)
+                if name and not series.normalize(name):
+                    error = "シリーズ名か ISBN、ASIN を入力してください"
+                elif asin or name:
+                    matches = search(asin, name)
+                    condition = "(「{}」で絞り込み)".format(asin or name)
+                    if not any(matches):
+                        error = "「{}」のシリーズが見つかりませんでした".format(
+                            asin or name
+                        )
+                else:
+                    matches = [True] * len(self.series)
+            except RuntimeError as e:
+                error = str(e)
+            self.table.show_rows(matches)
+            self.summary.value = error or "シリーズ一覧 {}シリーズ {}冊{}".format(
+                sum(matches),
+                sum(s["count"] for s, match in zip(self.series, matches) if match),
+                condition,
+            )
+            if self.shelf.missing:
+                self.summary.value += " ※本棚の{}冊を読み込めませんでした".format(
+                    self.shelf.missing
+                )
+            self.applied = query
+            return error
+
+        def on_change(_):
+            # 速く打つと処理が重なるので、順番を待ってから、そのときの内容を 1 回だけ反映する
+            with self.lock:
+                if self.series is None or self.text.value == self.applied:
+                    return
+                apply()
+                self.scroll_position.reset()
+                self.update()
 
         def show(reload):
             error = None
             with util.OpenWaitDialog(self.page, "シリーズ情報取得中…") as wait:
                 try:
-                    asin, name = util.parse_query(self.text.value)
-                    if name and not series.normalize(name):
-                        error = "シリーズ名か ISBN、ASIN を入力してください"
-                        return
                     if reload or self.series is None:
                         wait.status("本棚を確認中")
                         books = self.shelf.load(
@@ -74,28 +130,18 @@ class BooklogSeriesList(ft.Column):
                             )
                         )
                         known = manga_db.find_known([b["asin"] for b in books])
-                        self.series = shelf_series.group_books(books, known)
-                    wait.status("一覧を表示中")
-                    found = search(asin, name) if asin or name else self.series
-                    if not found and (asin or name):
-                        error = "「{}」のシリーズが見つかりませんでした".format(
-                            asin or name
-                        )
-                        return
-                    self.table.rows.clear()
-                    for item in found:
-                        append(item)
-                    self.summary.value = "シリーズ一覧 {}シリーズ {}冊".format(
-                        len(found), sum(s["count"] for s in found)
-                    )
+                        found = shelf_series.group_books(books, known)
+                        wait.status("一覧を表示中")
+                        rows = [create_row(item) for item in found]
+                        with self.lock:
+                            self.series = found
+                            self.keys = [search_key(s["title"]) for s in found]
+                            self.table.rows[:] = rows
+                            self.applied = None
+                    with self.lock:
+                        error = apply()
                     if not reload:
                         self.scroll_position.reset()
-                    if asin or name:
-                        self.summary.value += "(「{}」で絞り込み)".format(asin or name)
-                    if self.shelf.missing:
-                        self.summary.value += " ※本棚の{}冊を読み込めませんでした".format(
-                            self.shelf.missing
-                        )
                 except Exception as e:
                     print("シリーズ情報エラー:", type(e).__name__, e)
                     error = (
@@ -112,6 +158,7 @@ class BooklogSeriesList(ft.Column):
         self.show = show
         self.text = ft.TextField(
             label="シリーズ名 or ISBN or ASIN",
+            on_change=on_change,
             on_submit=lambda _: show(False),
         )
         self.controls.extend(
