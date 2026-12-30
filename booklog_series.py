@@ -9,6 +9,7 @@ import util
 UNREGISTERED = util.UNREGISTERED
 CHUNK = 24
 MAX_CANDIDATES = 50
+SEARCHING = "… 見つかったら表に追加します"
 
 
 class Cancelled(Exception):
@@ -40,6 +41,31 @@ class BooklogSeries(ft.Column):
             self.page, ["number", "asin", "title", "volume", "category"]
         )
         self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
+        # 裏の検索が続いているかどうかと、その結果を表示する帯
+        self.ring = ft.ProgressRing(width=20, height=20, stroke_width=3)
+        self.icon = ft.Icon(size=20)
+        self.message = ft.Text(expand=True)
+        self.banner = ft.Container(
+            ft.Row([self.ring, self.icon, self.message], spacing=12),
+            padding=12,
+            border_radius=8,
+            visible=False,
+        )
+
+        def show_banner(message, icon=None):
+            """帯に message を表示する。空なら帯を隠す。icon を渡さなければ検索中とみなす"""
+            searching = icon is None
+            self.message.value = message
+            self.message.weight = ft.FontWeight.BOLD if searching else None
+            self.ring.visible = searching
+            self.icon.visible = not searching
+            self.icon.name = icon
+            self.banner.bgcolor = (
+                ft.Colors.PRIMARY_CONTAINER
+                if searching
+                else ft.Colors.SURFACE_CONTAINER_HIGHEST
+            )
+            self.banner.visible = bool(message)
 
         def append(book, category):
             row = self.table.create_row({**book, "category": category})
@@ -58,7 +84,7 @@ class BooklogSeries(ft.Column):
             known = manga_db.find_known([b["asin"] for b in shelf])
             return shelf, shelf_series.group_shelf(shelf, known)
 
-        def show(books, registered, shelf, note):
+        def show(books, registered, shelf):
             """検索結果を表にする。registered は get_registered_books の結果"""
             categories = {a: b["category"] for a, b in registered.items() if b}
             others = self.find_owned(books, categories, shelf)
@@ -83,13 +109,12 @@ class BooklogSeries(ft.Column):
                 owned += category not in (UNREGISTERED, "エラー")
                 append({**book, "title": title}, category)
             total = len(self.table.rows)
-            self.result = "検索結果 {}冊(登録済み {} / 未登録 {}{})".format(
+            self.summary.value = "検索結果 {}冊(登録済み {} / 未登録 {}{})".format(
                 total,
                 owned,
                 total - owned - failed,
                 " / エラー {}".format(failed) if failed else "",
             )
-            self.summary.value = self.result + (" " + note if note else "")
 
         def complete(number, asin, books, missing, shown, registered, shelf, add_owned):
             """足りない巻を裏で調べ、見つかったら表に加える。number は表示した結果の番号
@@ -105,10 +130,7 @@ class BooklogSeries(ft.Column):
                     self.page.update()
 
             def status(message):
-                def change():
-                    self.summary.value = "{} {}…".format(self.result, message)
-
-                update(change)
+                update(lambda: show_banner(message + SEARCHING))
 
             try:
                 try:
@@ -127,7 +149,24 @@ class BooklogSeries(ft.Column):
                 latest = {
                     b["asin"]: owned.get(b["asin"], unregistered) for b in found
                 } | registered
-                update(lambda: show(found, latest, shelf, note))
+
+                def finish():
+                    before = len(self.table.rows)
+                    show(found, latest, shelf)
+                    added = len(self.table.rows) - before
+                    messages = ["検索が終わりました。"]
+                    if added > 0:
+                        messages.append("新しく{}冊が見つかりました。".format(added))
+                    elif not note:
+                        messages.append("追加で見つかった巻はありません。")
+                    if note:
+                        messages.append(note)
+                    show_banner(
+                        "".join(messages),
+                        ft.Icons.INFO_OUTLINE if note else ft.Icons.CHECK_CIRCLE_OUTLINE,
+                    )
+
+                update(finish)
             except Cancelled:
                 pass
 
@@ -199,7 +238,11 @@ class BooklogSeries(ft.Column):
                     with self.lock:
                         self.shown += 1
                         number = self.shown
-                        show(books, registered, shelf, note)
+                        show(books, registered, shelf)
+                        if background:
+                            show_banner("続きや抜けた巻を確認中" + SEARCHING)
+                        else:
+                            show_banner(note or "", ft.Icons.INFO_OUTLINE)
                     if background:
                         job = (
                             number,
@@ -287,6 +330,7 @@ class BooklogSeries(ft.Column):
                 self.text,
                 ft.Divider(),
                 self.summary,
+                self.banner,
                 ft.Column(
                     controls=[ft.SelectionArea(self.table)],
                     scroll=ft.ScrollMode.AUTO,
