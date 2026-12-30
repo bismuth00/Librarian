@@ -547,8 +547,7 @@ def search_following(asin, books, status):
         number += 1
         status("国会図書館サーチで続きの{}巻を検索中".format(number))
         try:
-            # 次の巻は出ていないことも多いので、断られたら待たずに諦める
-            found = series.search_volume(title, number, False)
+            found = series.search_volume(title, number)
         except Exception as e:
             print("{}巻を検索できませんでした:".format(number), type(e).__name__, e)
             return added, True
@@ -602,24 +601,31 @@ def add_following(asin, books, status):
     return books, None
 
 
-def find_series(asin, status, add_owned=lambda books: books):
-    """同じシリーズの本を巻の順に返す。戻り値は(本のリスト, 注意の文か None)
+def find_local_series(asin, status, add_owned):
+    """PCのデータと本棚だけで、同じシリーズの本を探す。戻り値は(本のリスト, データで抜けている巻)
 
     add_owned は、検索結果に本棚の同じシリーズの本を加えて返す関数。
     """
-    books = []
-    missing = []
+    if not prepare(status):
+        return [], []
+    status("PCのデータでシリーズを検索中")
+    books = find_local(asin)
+    if not books:
+        return [], []
+    return add_owned(books), missing_volumes(books)
+
+
+def complete_series(asin, books, missing, status, add_owned):
+    """find_local_series の結果に、足りない巻を国会図書館サーチで調べて加える
+
+    時間がかかるので、画面では裏で呼ぶ。戻り値は(本のリスト, 注意の文か None)。
+    問い合わせのたびに、その前に status を呼ぶ。status で例外を起こすと中断できる。
+    """
+    books = list(books)
     # 年ごとに出る本は、抜けがあるか分からないので、必ずシリーズ全体を検索する
-    yearly = False
-    if prepare(status):
-        status("PCのデータでシリーズを検索中")
-        books = find_local(asin)
-        if books:
-            missing = missing_volumes(books)
-            books = add_owned(books)
-            yearly = is_yearly(books)
-            if not yearly and not missing and not missing_volumes(books):
-                return add_following(asin, books, status)
+    yearly = is_yearly(books)
+    if books and not yearly and not missing and not missing_volumes(books):
+        return add_following(asin, books, status)
     # 抜けが1巻だけなら、時間がかかって断られやすいシリーズ全体の検索より先に、その巻だけを調べる
     # 2巻以上なら、まとめて調べたほうが問い合わせの回数が少なく、断られにくい
     # 本棚の本で抜けが埋まっても、データが遅れているなら新しい巻もないことが多いので調べる

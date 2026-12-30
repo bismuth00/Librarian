@@ -101,15 +101,15 @@ def to_asin(isbn):
     return None
 
 
-def request(params, retry=True):
+def request(params):
     """国会図書館サーチは一時的にエラーを返すことがあるので、少し待ってやり直す
 
     429 は、ほかの利用者も含めた同時アクセス数の制限で、混雑が収まれば通る。
     すぐに断られることも、断られるまでに1分ほどかかることもあるので、時間で打ち切る。
     """
     start = time.time()
-    for wait in (10, 20, 30, None) if retry else (None,):
-        response = requests.get(API_URL, params=params, timeout=120 if retry else 30)
+    for wait in (10, 20, 30, None):
+        response = requests.get(API_URL, params=params, timeout=120)
         if response.status_code != 429 and response.status_code < 500:
             break
         if wait is None or time.time() - start > RETRY_SECONDS:
@@ -123,8 +123,8 @@ def request(params, retry=True):
     return response
 
 
-def search(retry=True, **params):
-    response = request(params, retry)
+def search(**params):
+    response = request(params)
     books = []
     for item in ET.fromstring(response.content).iter("item"):
         asins = [
@@ -266,15 +266,13 @@ def search_title(title, creator, asin):
     return books
 
 
-def search_volume(title, number, retry=True):
+def search_volume(title, number):
     """題名と巻で検索する。関連本が多くて search_title の件数の上限に入らない巻も見つかる"""
     key = "巻:{}/{}".format(normalize(title), number)
     cached = load_cache().get(key)
     if cached:
         return cached["books"]
-    books = search(
-        title="{} {}".format(title, number), mediatype="books", cnt=50, retry=retry
-    )
+    books = search(title="{} {}".format(title, number), mediatype="books", cnt=50)
     books = [b for b in books if b["number"] == number]
     # 見つからない巻を毎回調べ直さないよう、空の結果も保存する
     save_cache(key, books)

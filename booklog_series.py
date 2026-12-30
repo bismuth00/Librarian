@@ -1,3 +1,5 @@
+import threading
+
 import flet as ft
 import manga_db
 import series
@@ -9,19 +11,25 @@ CHUNK = 24
 MAX_CANDIDATES = 50
 
 
+class Cancelled(Exception):
+    """別のシリーズの検索結果を表示したので、裏の検索をやめる"""
+
+
 class BooklogSeries(ft.Column):
     def __init__(self, page, driver, shelf):
         super().__init__()
         self.page = page
         self.driver = driver
         self.shelf = shelf
+        # 画面に結果を出すたびに増やす。裏の検索が、別の検索の結果を上書きしないため
+        self.shown = 0
+        self.lock = threading.Lock()
 
-    def find_owned(self, books, categories, shelf, wait):
+    def find_owned(self, books, categories, shelf):
         """未登録の本のうち、同じ巻の別の版が本棚にあるものを {ASIN: 本棚の本} で返す"""
         books = [b for b in books if categories.get(b["asin"]) == UNREGISTERED]
         if not books:
             return {}
-        wait.status("別の版の登録を確認中")
         # 保存した本棚が古いと、未登録になった本そのものが残っていることがある
         unregistered = {b["asin"] for b in books}
         shelf = [b for b in shelf if b["asin"] not in unregistered]
@@ -50,6 +58,79 @@ class BooklogSeries(ft.Column):
             known = manga_db.find_known([b["asin"] for b in shelf])
             return shelf, shelf_series.group_shelf(shelf, known)
 
+        def show(books, registered, shelf, note):
+            """検索結果を表にする。registered は get_registered_books の結果"""
+            categories = {a: b["category"] for a, b in registered.items() if b}
+            others = self.find_owned(books, categories, shelf)
+            owned = 0
+            failed = 0
+            self.table.rows.clear()
+            shown = {b["asin"] for b in books}
+            for book in books:
+                category = categories.get(book["asin"]) or "エラー"
+                # 書名は「書籍情報」と同じブクログのものにする。ブクログになければ元の題名を使う
+                found = registered.get(book["asin"])
+                title = found and found["title"] or book["title"]
+                # 別の版で持っている巻は、持っている本のほうを表示する
+                if other := others.get(book["asin"]):
+                    if other["asin"] in shown:
+                        continue
+                    shown.add(other["asin"])
+                    book = {**book, "asin": other["asin"]}
+                    title = other["title"]
+                    category = other["category"]
+                failed += category == "エラー"
+                owned += category not in (UNREGISTERED, "エラー")
+                append({**book, "title": title}, category)
+            total = len(self.table.rows)
+            self.result = "検索結果 {}冊(登録済み {} / 未登録 {}{})".format(
+                total,
+                owned,
+                total - owned - failed,
+                " / エラー {}".format(failed) if failed else "",
+            )
+            self.summary.value = self.result + (" " + note if note else "")
+
+        def complete(number, asin, books, missing, shown, registered, shelf, add_owned):
+            """足りない巻を裏で調べ、見つかったら表に加える。number は表示した結果の番号
+
+            ほかのタブの操作とぶつからないよう、ここではブクログの画面(driver)を使わない。
+            """
+
+            def update(change):
+                with self.lock:
+                    if self.shown != number:
+                        raise Cancelled
+                    change()
+                    self.page.update()
+
+            def status(message):
+                def change():
+                    self.summary.value = "{} {}…".format(self.result, message)
+
+                update(change)
+
+            try:
+                try:
+                    found, note = manga_db.complete_series(
+                        asin, books, missing, status, add_owned
+                    )
+                except Cancelled:
+                    raise
+                except Exception as e:
+                    print("足りない巻の検索エラー:", type(e).__name__, e)
+                    found, note = shown, "足りない巻は調べられませんでした"
+                # 国会図書館サーチでも見つからない本は、本棚の本だけを表示する
+                found = found or shown
+                owned = {b["asin"]: b for b in shelf}
+                unregistered = {"title": "", "category": UNREGISTERED}
+                latest = {
+                    b["asin"]: owned.get(b["asin"], unregistered) for b in found
+                } | registered
+                update(lambda: show(found, latest, shelf, note))
+            except Cancelled:
+                pass
+
         def submit(asins=None):
             candidates = search(asins)
             if candidates:
@@ -61,6 +142,7 @@ class BooklogSeries(ft.Column):
             asins は調べるシリーズの本。None なら入力欄の内容で検索する。
             """
             error = None
+            job = None
             with util.OpenWaitDialog(self.page, "シリーズ検索中…") as wait:
                 try:
                     if asins:
@@ -89,19 +171,24 @@ class BooklogSeries(ft.Column):
                         asin = candidates[0][0]["asin"]
                     shelf, groups = load_shelf(wait)
                     shelf_asins = {b["asin"] for b in shelf}
+
                     # 持っている本がデータになくても、検索結果に出るようにする
-                    books, note = manga_db.find_series(
-                        asin,
-                        wait.status,
-                        lambda books: shelf_series.add_owned(
-                            asin, books, groups, shelf_asins
-                        ),
+                    def add_owned(books):
+                        return shelf_series.add_owned(asin, books, groups, shelf_asins)
+
+                    local, missing = manga_db.find_local_series(
+                        asin, wait.status, add_owned
                     )
+                    # データにないシリーズでも、持っている本は先に表示する
+                    books, note = local or add_owned([]), None
+                    background = bool(books)
+                    if not background:
+                        books, note = manga_db.complete_series(
+                            asin, [], [], wait.status, add_owned
+                        )
                     if not books:
                         error = "本が見つかりませんでした"
                         return
-                    owned = 0
-                    failed = 0
                     registered = {}
                     asins = [b["asin"] for b in books]
                     for i in range(0, len(asins), CHUNK):
@@ -109,35 +196,21 @@ class BooklogSeries(ft.Column):
                         registered |= util.get_registered_books(
                             self.driver, asins[i : i + CHUNK]
                         )
-                    categories = {a: b["category"] for a, b in registered.items() if b}
-                    others = self.find_owned(books, categories, shelf, wait)
-                    self.table.rows.clear()
-                    shown = set(asins)
-                    for book in books:
-                        category = categories.get(book["asin"]) or "エラー"
-                        # 書名は「書籍情報」と同じブクログのものにする。ブクログになければ元の題名を使う
-                        found = registered.get(book["asin"])
-                        title = found and found["title"] or book["title"]
-                        # 別の版で持っている巻は、持っている本のほうを表示する
-                        if other := others.get(book["asin"]):
-                            if other["asin"] in shown:
-                                continue
-                            shown.add(other["asin"])
-                            book = {**book, "asin": other["asin"]}
-                            title = other["title"]
-                            category = other["category"]
-                        failed += category == "エラー"
-                        owned += category not in (UNREGISTERED, "エラー")
-                        append({**book, "title": title}, category)
-                    total = len(self.table.rows)
-                    self.summary.value = "検索結果 {}冊(登録済み {} / 未登録 {}{})".format(
-                        total,
-                        owned,
-                        total - owned - failed,
-                        " / エラー {}".format(failed) if failed else "",
-                    )
-                    if note:
-                        self.summary.value += " " + note
+                    with self.lock:
+                        self.shown += 1
+                        number = self.shown
+                        show(books, registered, shelf, note)
+                    if background:
+                        job = (
+                            number,
+                            asin,
+                            local,
+                            missing,
+                            books,
+                            registered,
+                            shelf,
+                            add_owned,
+                        )
                     self.text.value = ""
                 except Exception as e:
                     print("シリーズ検索エラー:", type(e).__name__, e)
@@ -151,6 +224,9 @@ class BooklogSeries(ft.Column):
                     self.page.update()
                     if error:
                         util.open_error_dialog(self.page, error)
+            if job:
+                # 国会図書館サーチは返事に時間がかかるので、待たずに結果を見せる
+                threading.Thread(target=complete, args=job, daemon=True).start()
 
         def choose(candidates):
             """書名に合うシリーズが複数あるときに、どれを調べるか選んでもらう"""
