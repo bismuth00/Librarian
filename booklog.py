@@ -83,7 +83,7 @@ class Booklog(ft.Container):
                     text="棚卸",
                     icon=ft.Icons.MOVE_DOWN,
                     content=BooklogInventory(
-                        self.page, self.driver, self.categories, self.config
+                        self.page, self.driver, self.categories, shelf
                     ),
                 ),
             ],

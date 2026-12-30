@@ -93,6 +93,15 @@ def to_book(data):
     }
 
 
+def to_tagged_book(data):
+    return {
+        **to_book(data),
+        # 余分な空白のある書名がある
+        "title": " ".join(data["title"].split()),
+        "tags": data.get("tags") or [],
+    }
+
+
 class Shelf:
     """本棚の全冊。PC に保存しておき、ブクログ側で変わった書棚だけを読み込み直す"""
 
@@ -139,7 +148,7 @@ class Shelf:
             ],
         )
 
-    def read_categories(self, counts, progress):
+    def read_categories(self, counts, progress, convert=to_book):
         """書棚ごとの冊数を受け取り、その書棚にある本を返す"""
         found = {category: {} for category in counts}
         total = sum(counts.values())
@@ -155,11 +164,27 @@ class Shelf:
             for i in range(0, len(pages), CHUNK):
                 chunk = pages[i : i + CHUNK]
                 for (category, _, _), data in zip(chunk, self.fetch(chunk)):
-                    for book in map(to_book, data["books"]):
+                    for book in map(convert, data["books"]):
                         if book["category_id"] == category:
                             found[category][book["asin"]] = book
                 progress(min(sum(map(len, found.values())), total), total)
         return {asin: b for books in found.values() for asin, b in books.items()}
+
+    def load_category(self, category, progress):
+        """1 つの書棚の今の本を、タグも付けて読み込む。(本のリスト, 読み込めなかった冊数) を返す
+
+        棚卸で実際の棚と照らし合わせるため、PC に保存した内容は使わない。
+        """
+        self.driver.set_script_timeout(60)
+        self.driver.get("https://booklog.jp/users/{}".format(self.username))
+        # 起動したあとに冊数が変わっていることがある
+        data = self.fetch([(category, SORTS[0], 1)])[0]
+        shelf = data["categories"].get(category)
+        if shelf is None:
+            raise RuntimeError("ブクログにないカテゴリです")
+        count = int(shelf["num"])
+        books = self.read_categories({category: count}, progress, to_tagged_book)
+        return list(books.values()), max(count - len(books), 0)
 
     def load(self, progress):
         self.driver.set_script_timeout(60)

@@ -1,9 +1,9 @@
-from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.select import Select
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.common.exceptions import TimeoutException, WebDriverException
+import author
 import flet as ft
 import re
 import time
@@ -11,12 +11,12 @@ import util
 
 
 class BooklogInventory(ft.Column):
-    def __init__(self, page, driver, categories, config):
+    def __init__(self, page, driver, categories, shelf):
         super().__init__()
         self.page = page
         self.driver = driver
         self.categories = categories
-        self.config = config
+        self.shelf = shelf
         self.category = None  # 棚卸中のカテゴリ。データ取得のあとに選び直しても変わらない
 
     def build(self):
@@ -63,47 +63,34 @@ class BooklogInventory(ft.Column):
                 category = next(
                     c for c in self.categories if c["key"] == self.dropdown.value
                 )
-                expected = category["count"]
                 wait.status("書棚を開いています")
-                self.driver.get(
-                    "https://booklog.jp/users/{}?category_id={}&display=card".format(
-                        self.config["username"], category["key"]
+                try:
+                    books, missing = self.shelf.load_category(
+                        author.UNSET if category["key"] == "0" else category["key"],
+                        lambda current, total: wait.progress(
+                            "冊を読み込みました", current, total
+                        ),
                     )
-                )
-                actions = ActionChains(self.driver)
-                items = self.driver.find_elements(By.CLASS_NAME, "shelf-item")
-                while True and len(items) > 0:
-                    wait.progress(
-                        "件を読み込みました", len(items), max(expected, len(items))
-                    )
-                    actions.move_to_element(items[-1])
-                    actions.perform()
-                    time.sleep(1.5)
-                    item_new = self.driver.find_elements(By.CLASS_NAME, "shelf-item")
-                    if len(items) == len(item_new):
-                        break
-                    items = item_new
+                except (RuntimeError, WebDriverException) as e:
+                    print("カテゴリ情報の取得エラー:", type(e).__name__, e)
+                    show("カテゴリの本をブクログで取得できませんでした", error=True)
+                    self.page.update()
+                    return
                 self.table.rows.clear()
                 self.category = category
-                show("")
-
-                for index, i in enumerate(items, 1):
-                    wait.progress("件目の情報を取得中", index, len(items))
-                    title = i.find_element(
-                        By.XPATH, ".//*[@class='item-area-info-title']/a"
-                    ).text
-                    asin = (
-                        i.find_element(By.XPATH, ".//*[@class='item-area-image']/a")
-                        .get_attribute("href")
-                        .split("/")[-1]
+                if missing:
+                    show("{}冊を読み込めませんでした".format(missing), error=True)
+                else:
+                    show("")
+                wait.status("{}冊を表示しています".format(len(books)))
+                for book in books:
+                    add_row(
+                        book["asin"],
+                        book["title"],
+                        " ".join(book["tags"]),
+                        util.STATE_UNKNOWN_KEY,
+                        util.STATE_DICT,
                     )
-                    tags = " ".join(
-                        t.text
-                        for t in i.find_elements(
-                            By.XPATH, ".//*[@class='more-info-tags']/ul/li/a"
-                        )
-                    )
-                    add_row(asin, title, tags, util.STATE_UNKNOWN_KEY, util.STATE_DICT)
                 self.text.focus()
                 self.page.update()
 
