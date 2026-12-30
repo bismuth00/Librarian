@@ -266,9 +266,18 @@ def search_title(title, creator, asin):
     return books
 
 
+def volume_key(title, number):
+    return "巻:{}/{}".format(normalize(title), number)
+
+
+def is_volume_saved(title, number):
+    """search_volume が、国会図書館サーチに問い合わせずに結果を返せるかどうかを返す"""
+    return volume_key(title, number) in load_cache()
+
+
 def search_volume(title, number):
     """題名と巻で検索する。関連本が多くて search_title の件数の上限に入らない巻も見つかる"""
-    key = "巻:{}/{}".format(normalize(title), number)
+    key = volume_key(title, number)
     cached = load_cache().get(key)
     if cached:
         return cached["books"]

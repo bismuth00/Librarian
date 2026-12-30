@@ -545,7 +545,8 @@ def search_following(asin, books, status):
     added = []
     while len(added) < MAX_VOLUME_SEARCHES:
         number += 1
-        status("国会図書館サーチで続きの{}巻を検索中".format(number))
+        if not series.is_volume_saved(title, number):
+            status("国会図書館サーチで続きの{}巻を検索中".format(number))
         try:
             found = series.search_volume(title, number)
         except Exception as e:
@@ -577,7 +578,8 @@ def search_missing(asin, books, status):
     added = []
     # 抜けが多いときは、データへの登録が遅れていることの多い新しい巻を優先する
     for number in missing_volumes(books)[-MAX_VOLUME_SEARCHES:]:
-        status("国会図書館サーチで{}巻を検索中".format(number))
+        if not series.is_volume_saved(title, number):
+            status("国会図書館サーチで{}巻を検索中".format(number))
         try:
             found = series.search_volume(title, number)
         except Exception as e:
@@ -619,7 +621,7 @@ def complete_series(asin, books, missing, status, add_owned):
     """find_local_series の結果に、足りない巻を国会図書館サーチで調べて加える
 
     時間がかかるので、画面では裏で呼ぶ。戻り値は(本のリスト, 注意の文か None)。
-    問い合わせのたびに、その前に status を呼ぶ。status で例外を起こすと中断できる。
+    問い合わせのたびに、その前に status を呼ぶ。保存した結果で足りれば呼ばない。status で例外を起こすと中断できる。
     """
     books = list(books)
     # 年ごとに出る本は、抜けがあるか分からないので、必ずシリーズ全体を検索する
