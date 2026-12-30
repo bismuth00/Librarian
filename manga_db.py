@@ -672,7 +672,7 @@ def find_series(asin, status, add_owned=lambda books: books):
 
 
 def find_candidates(name, status):
-    """書名に合うシリーズの候補を、冊数の多い順に返す"""
+    """PCのデータから、書名に合うシリーズの候補を、冊数の多い順に返す"""
     if prepare(status):
         status("PCのデータで書名を検索中")
         key = series.normalize(name)
@@ -691,5 +691,4 @@ def find_candidates(name, status):
             groups = series.group_series(unify_editions(books))
             groups = [drop_variants(g[0], g) for g in groups]
             return sorted(groups, key=len, reverse=True)
-    status("国会図書館サーチで書名を検索中")
-    return series.find_candidates(name)
+    return []

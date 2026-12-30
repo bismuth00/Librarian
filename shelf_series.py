@@ -238,6 +238,66 @@ def find_group(asin, books, groups):
     return max(filter(is_same_series, groups), key=len, default=[])
 
 
+def add_shelf_candidates(name, candidates, groups, choose):
+    """書名に合うシリーズの候補に、本棚のシリーズを加えて返す
+
+    「完全版」や副題のように、ブクログの書名だけにある言葉でも探せるようにするため。
+    choose は、同じシリーズの ASIN のリストから検索に使う本を選ぶ関数。
+    """
+    key = name_key(name)
+    matched = []
+    for group in sorted(groups, key=len, reverse=True):
+        title = choose_title([e["name"] for e in group])
+        names = {name_key(title)} | {name_key(e["name"]) for e in group}
+        matched.append((group, title, names))
+    if not any(key in names for _, _, names in matched):
+        # 「題名 3」と入力されたときは、巻を除いた書名で比べる
+        key = name_key(split_title(name)[0])
+    positions = defaultdict(set)
+    for i, books in enumerate(candidates):
+        for book in books:
+            positions[book["asin"]].add(i)
+    exact, partial, moved = [], [], set()
+    for group, title, names in matched:
+        if not any(key in n for n in names):
+            continue
+        asins = [e["book"]["asin"] for e in group]
+        same = [
+            i
+            for i in sorted({i for a in asins for i in positions[a]} - moved)
+            if names
+            & {
+                name_key(t)
+                for b in candidates[i]
+                for t in series.split_title(b["title"])[0]
+            }
+        ]
+        if same and key not in names:
+            continue
+        asin = choose(asins)
+        if same:
+            # 同じ題名の別の版ではなく、持っている版を検索する
+            moved.add(same[0])
+            found = sorted(
+                candidates[same[0]],
+                key=lambda b: (b["asin"] != asin, b["asin"] not in asins),
+            )
+        else:
+            found = [
+                {
+                    "asin": e["book"]["asin"],
+                    "title": title,
+                    "creator": " ".join(e["book"]["authors"][:1]),
+                    "publisher": "",
+                    "label": "本棚のシリーズ",
+                }
+                for e in sorted(group, key=lambda e: e["book"]["asin"] != asin)
+            ]
+        (exact if key in names else partial).append(found)
+    rest = [c for i, c in enumerate(candidates) if i not in moved]
+    return exact + partial + rest
+
+
 def add_owned(asin, books, groups, shelf_asins):
     """検索結果に入る本棚の本を、シリーズ情報のまとめ方にそろえて返す
 

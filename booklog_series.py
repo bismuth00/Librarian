@@ -39,6 +39,17 @@ class BooklogSeries(ft.Column):
                 row.cells[-1].content.color = ft.Colors.ERROR
             self.table.rows.append(row)
 
+        def load_shelf(wait):
+            """本棚の本と、それをシリーズごとにまとめたリストを返す"""
+            wait.status("本棚を確認中")
+            shelf = self.shelf.load(
+                lambda current, total: wait.progress(
+                    "冊を読み込みました", current, total
+                )
+            )
+            known = manga_db.find_known([b["asin"] for b in shelf])
+            return shelf, shelf_series.group_shelf(shelf, known)
+
         def submit(asins=None):
             candidates = search(asins)
             if candidates:
@@ -61,23 +72,23 @@ class BooklogSeries(ft.Column):
                             if name:
                                 error = "書名か ISBN、ASIN を入力してください"
                             return
-                        candidates = manga_db.find_candidates(name, wait.status)
+                        candidates = shelf_series.add_shelf_candidates(
+                            name,
+                            manga_db.find_candidates(name, wait.status),
+                            load_shelf(wait)[1],
+                            lambda asins: manga_db.choose_known(asins, wait.status),
+                        )
+                        if not candidates:
+                            wait.status("国会図書館サーチで書名を検索中")
+                            candidates = series.find_candidates(name)
                         if not candidates:
                             error = "「{}」が見つかりませんでした".format(name)
                             return
                         if len(candidates) > 1:
                             return candidates
                         asin = candidates[0][0]["asin"]
-                    wait.status("本棚を確認中")
-                    shelf = self.shelf.load(
-                        lambda current, total: wait.progress(
-                            "冊を読み込みました", current, total
-                        )
-                    )
+                    shelf, groups = load_shelf(wait)
                     shelf_asins = {b["asin"] for b in shelf}
-                    groups = shelf_series.group_shelf(
-                        shelf, manga_db.find_known(list(shelf_asins))
-                    )
                     # 持っている本がデータになくても、検索結果に出るようにする
                     books, note = manga_db.find_series(
                         asin,
