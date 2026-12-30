@@ -25,14 +25,24 @@ class Booklog(ft.Container):
         shelf = author.Shelf(self.driver, self.config["username"])
         series = BooklogSeries(self.page, self.driver, shelf)
 
-        def search_books(asins):
-            """シリーズ検索のタブを開いて、asins のシリーズを検索する"""
+        authors = BooklogAuthor(self.page, self.driver, shelf)
+
+        def open_tab(view):
             tabs = self.content
-            tabs.selected_index = [tab.content for tab in tabs.tabs].index(series)
+            tabs.selected_index = [tab.content for tab in tabs.tabs].index(view)
             tabs.update()
             # コードからタブを変えたときは、イベントが起きない
             tabs.on_change(None)
+
+        def search_books(asins):
+            """シリーズ検索のタブを開いて、asins のシリーズを検索する"""
+            open_tab(series)
             series.search_books(asins)
+
+        def search_author(asin):
+            """作者検索のタブを開いて、asin の本の作者を検索する"""
+            open_tab(authors)
+            authors.search_book(asin)
 
         self.content = ft.Tabs(
             animation_duration=200,
@@ -42,7 +52,12 @@ class Booklog(ft.Container):
                 ft.Tab(
                     text="書籍情報",
                     icon=ft.Icons.MENU_BOOK,
-                    content=BooklogExlibris(self.page, self.driver),
+                    content=BooklogExlibris(
+                        self.page,
+                        self.driver,
+                        lambda asin: search_books([asin]),
+                        search_author,
+                    ),
                 ),
                 ft.Tab(
                     text="シリーズ情報",
@@ -57,7 +72,7 @@ class Booklog(ft.Container):
                 ft.Tab(
                     text="作者検索",
                     icon=ft.Icons.PERSON_SEARCH,
-                    content=BooklogAuthor(self.page, self.driver, shelf),
+                    content=authors,
                 ),
                 ft.Tab(
                     text="書棚変更",

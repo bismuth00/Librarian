@@ -39,11 +39,14 @@ class BooklogAuthor(ft.Column):
                 self.table.create_row({**book, "author": "、".join(book["authors"])})
             )
 
-        def submit():
+        def submit(asin=None):
+            """asin の本の作者を検索する。None なら入力欄の内容で検索する"""
             error = None
+            name = None
             with util.OpenWaitDialog(self.page, "作者検索中…") as wait:
                 try:
-                    asin, name = util.parse_query(self.text.value)
+                    if not asin:
+                        asin, name = util.parse_query(self.text.value)
                     if not asin and not author.split_authors([name]):
                         if name:
                             error = "作者名か ISBN、ASIN を入力してください"
@@ -102,6 +105,7 @@ class BooklogAuthor(ft.Column):
                     if error:
                         util.open_error_dialog(self.page, error)
 
+        self.search_book = submit
         self.text = ft.TextField(
             label="作者名 or ISBN or ASIN", on_submit=lambda _: submit()
         )
