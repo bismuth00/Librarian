@@ -31,6 +31,10 @@ CHECK_SECONDS = 24 * 60 * 60
 MIN_BOOKS = 100000
 # 1巻の検索に10秒以上かかり、混雑で断られることもあるので、1冊ずつ調べる巻の数を抑える
 MAX_VOLUME_SEARCHES = 5
+# 前の巻からこれより大きく飛んだ番号は、年やデータの誤りとみなし、抜けを数えない
+MAX_VOLUME_JUMP = 50
+# 公開データのシリーズの番号がこれより大きければ、あとから出たシリーズとみなす
+MIN_SERIES_GAP = 1000
 UPDATE_LOCK = threading.Lock()
 COLUMNS = [
     "asin",
@@ -267,7 +271,12 @@ def prepare(status):
 
 def select(db, where, *params):
     rows = db.execute("SELECT * FROM book WHERE " + where, params)
-    return [dict(r, creators=json.loads(r["creators"])) for r in rows]
+    books = [dict(r, creators=json.loads(r["creators"])) for r in rows]
+    for book in books:
+        book["subtitle"], book["number"] = series.read_volume(
+            book["volume"], book["subtitle"]
+        )
+    return books
 
 
 def unify_editions(books):
@@ -303,7 +312,97 @@ def drop_variants(seed, books):
     best = {}
     for book in books:
         best[book["number"]] = max(best.get(book["number"], (False, 0)), rank(book))
-    return [b for b in books if b is seed or rank(b) == best[b["number"]]]
+    books = [b for b in books if b is seed or rank(b) == best[b["number"]]]
+    # レーベルも同じなら、ISBN の番号帯がシリーズに多い本を残す。特装版は違うことが多い
+    ranges = Counter(b["asin"][:5] for b in books)
+    single = {}
+    for book in sorted(
+        books, key=lambda b: (b is not seed, -ranges[b["asin"][:5]], b["asin"])
+    ):
+        single.setdefault((book["number"], series.normalize(book["volume"])), book)
+    return list(single.values())
+
+
+def drop_reissues(seed, books):
+    """公開データで検索した本とは別のシリーズとされ、巻が重なる本を除く
+
+    完全版と通常版のように、題名もレーベルも同じ別の版があるため。
+    """
+    numbers = {}
+    for book in books:
+        numbers.setdefault(book["series"], set()).add(book["number"])
+    own = numbers[seed["series"]]
+    others = {
+        key
+        for key, found in numbers.items()
+        if key
+        and seed["series"]
+        and key != seed["series"]
+        and len(found & own) * 2 >= min(len(found), len(own))
+    }
+    return [b for b in books if b["series"] not in others]
+
+
+def is_later(seed, books):
+    """公開データのシリーズの番号から、books が検索した本と同じか、新しいシリーズかを返す
+
+    古い本は出版の順に関係なくまとめて番号が付いているので、近い番号は新しいとみなさない。
+    """
+    if not seed["series"]:
+        return False
+    own = int(seed["series"][1:])
+    ids = {int(b["series"][1:]) for b in books if b["series"]}
+    return own in ids or any(i > own + MIN_SERIES_GAP for i in ids)
+
+
+def is_yearly(books):
+    """「2026」のように、年を巻の番号にしているシリーズかどうかを返す"""
+    return bool(books) and all((b["number"] or 0) >= 1900 for b in books)
+
+
+def find_continuation(seed, selected, books):
+    """出版社や副題の表記が途中で変わったために外れた、続きの巻と抜けている巻を返す"""
+    if any(series.parse_volume(b["volume"]) and not has_digit(b) for b in selected):
+        # 「上」「下」の巻には続きがない
+        return []
+    creators = series.creator_names(seed)
+    groups = {}
+    for book in books:
+        names = series.creator_names(book)
+        if (
+            ("文庫" in book["label"]) == ("文庫" in seed["label"])
+            and has_digit(book)
+            # 原作だけが同じ別の漫画を除く
+            and (names <= creators or creators <= names)
+        ):
+            key = book["publisher"], book["label"], book["subtitle"]
+            groups.setdefault(key, {}).setdefault(book["number"], book)
+    numbers = {b["number"] for b in selected}
+    added = []
+    for (publisher, *_, subtitle), group in sorted(
+        groups.items(), key=lambda g: (-len(g[1]), g[0])
+    ):
+        if publisher == seed["publisher"]:
+            # 同じ出版社で巻が重なるものは、新装版などの別の版
+            if numbers & group.keys():
+                continue
+            # 副題の違う本が1冊だけあるときは、傑作選などかもしれない
+            if subtitle != seed["subtitle"] and len(group) == 1:
+                continue
+        wanted = set()
+        if min(group) > 1:
+            wanted.update(missing_volumes(selected + added))
+        elif not is_later(seed, group.values()):
+            # 1巻から出ているものは、あとから別の出版社が引き継いだものだけを続きとみなす
+            continue
+        last = max(numbers) + 1
+        while last in group:
+            wanted.add(last)
+            last += 1
+        found = [group[n] for n in sorted(wanted & group.keys())]
+        added += found
+        numbers |= {b["number"] for b in found}
+    return added
 
 
 def choose_known(asins, status):
@@ -314,7 +413,7 @@ def choose_known(asins, status):
     if prepare(status):
         with connect() as db:
             for asin in asins:
-                if select(db, "asin = ? AND number IS NOT NULL", asin):
+                if any(b["number"] is not None for b in select(db, "asin = ?", asin)):
                     return asin
     return asins[0]
 
@@ -367,27 +466,34 @@ def find_local(asin):
         known = books.setdefault(book["asin"], book)
         if known is not seed and not known["label"] and book["label"]:
             books[book["asin"]] = book
-    return sorted(
-        drop_variants(seed, series.select_edition(seed, list(books.values()))),
-        key=lambda b: (b["number"], b["asin"]),
+    selected = series.select_edition(seed, list(books.values()))
+    selected = drop_variants(seed, drop_reissues(seed, selected))
+    selected += find_continuation(seed, selected, list(books.values()))
+    return sorted(selected, key=lambda b: (b["number"], b["asin"]))
+
+
+def has_digit(book):
+    """巻が「上」「下」などではなく、番号で書かれているかどうかを返す"""
+    return book["number"] is not None and bool(
+        re.search(
+            r"[0-9〇一二三四五六七八九十百]",
+            unicodedata.normalize("NFKC", book["volume"]),
+        )
     )
 
 
 def missing_volumes(books):
     """1巻から最後の巻までの間で、抜けている巻を返す"""
     # 「上」「下」のような巻には番号がないので、抜けているかどうか分からない
-    numbers = {
-        b["number"]
-        for b in books
-        if b["number"] is not None
-        and re.search(
-            r"[0-9〇一二三四五六七八九十百]",
-            unicodedata.normalize("NFKC", b["volume"]),
-        )
-    }
-    if not numbers:
+    if is_yearly(books):
         return []
-    return [n for n in range(1, int(max(numbers)) + 1) if n not in numbers]
+    numbers = {b["number"] for b in books if has_digit(b)}
+    last = 0
+    for number in sorted(numbers):
+        if number > last + MAX_VOLUME_JUMP:
+            break
+        last = number
+    return [n for n in range(1, int(last) + 1) if n not in numbers]
 
 
 def drop_wave_subtitle(title):
@@ -422,33 +528,78 @@ def choose_volume(seed, books, found):
     )
 
 
-def search_missing(asin, books, status, following=False):
-    """抜けている巻を、国会図書館サーチで1巻ずつ調べる。戻り値は(本のリスト, 失敗したか)
+def search_following(asin, books, status):
+    """データにまだない新刊を、最後の次の巻から順に調べる。戻り値は(本のリスト, 失敗したか)"""
+    seed = next((b for b in books if b["asin"] == asin), None)
+    # 途中で出版社が変わることがあるので、最後の巻の出版社でも調べる
+    latest = max(
+        (b for b in books if has_digit(b) and b["publisher"]),
+        key=lambda b: b["number"],
+        default=None,
+    )
+    if not seed or not latest:
+        return [], False
+    title = series.split_title(seed["title"])[0][0]
+    keys = series.title_keys(seed["title"])
+    number = int(max(b["number"] for b in books if has_digit(b)))
+    added = []
+    while len(added) < MAX_VOLUME_SEARCHES:
+        number += 1
+        status("国会図書館サーチで続きの{}巻を検索中".format(number))
+        try:
+            # 次の巻は出ていないことも多いので、断られたら待たずに諦める
+            found = series.search_volume(title, number, False)
+        except Exception as e:
+            print("{}巻を検索できませんでした:".format(number), type(e).__name__, e)
+            return added, True
+        # 同じ題名でデータにある本は、別の版などと判断して除いたもの
+        with connect() as db:
+            found = [
+                b
+                for b in found
+                if not any(
+                    keys & series.title_keys(known["title"])
+                    for known in select(db, "asin = ?", b["asin"])
+                )
+            ]
+        book = choose_volume(seed, books, found) or choose_volume(latest, books, found)
+        if not book:
+            break
+        added.append(book)
+    return added, False
 
-    following が True なら、データにまだない新刊かもしれない、最後の次の巻も調べる。
-    """
+
+def search_missing(asin, books, status):
+    """抜けている巻を、国会図書館サーチで1巻ずつ調べる。戻り値は(本のリスト, 失敗したか)"""
     seed = next((b for b in books if b["asin"] == asin), None)
     if not seed:
         return [], False
     title = series.split_title(seed["title"])[0][0]
     added = []
     # 抜けが多いときは、データへの登録が遅れていることの多い新しい巻を優先する
-    missing = missing_volumes(books)[-MAX_VOLUME_SEARCHES:]
-    numbers = list(missing)
-    if following:
-        numbers.append(int(max(b["number"] or 0 for b in books)) + 1)
-    for number in numbers:
+    for number in missing_volumes(books)[-MAX_VOLUME_SEARCHES:]:
         status("国会図書館サーチで{}巻を検索中".format(number))
         try:
-            # 次の巻は出ていないことも多いので、断られたら待たずに諦める
-            found = series.search_volume(title, number, number in missing)
+            found = series.search_volume(title, number)
         except Exception as e:
             print("{}巻を検索できませんでした:".format(number), type(e).__name__, e)
-            return added, number in missing
+            return added, True
         book = choose_volume(seed, books, found)
         if book:
             added.append(book)
     return added, False
+
+
+def add_following(asin, books, status):
+    """抜けのないシリーズに、データにまだない続きの巻を加える。戻り値は find_series と同じ"""
+    added, failed = search_following(asin, books, status)
+    books = sorted(books + added, key=lambda b: (b["number"] or 0, b["asin"]))
+    if failed:
+        return books, (
+            "続きの巻が出ているかは、国会図書館サーチが混み合っているなどの理由で"
+            "調べられませんでした"
+        )
+    return books, None
 
 
 def find_series(asin, status, add_owned=lambda books: books):
@@ -458,25 +609,31 @@ def find_series(asin, status, add_owned=lambda books: books):
     """
     books = []
     missing = []
+    # 年ごとに出る本は、抜けがあるか分からないので、必ずシリーズ全体を検索する
+    yearly = False
     if prepare(status):
         status("PCのデータでシリーズを検索中")
         books = find_local(asin)
         if books:
             missing = missing_volumes(books)
             books = add_owned(books)
-            if not missing and not missing_volumes(books):
-                return books, None
+            yearly = is_yearly(books)
+            if not yearly and not missing and not missing_volumes(books):
+                return add_following(asin, books, status)
     # 抜けが1巻だけなら、時間がかかって断られやすいシリーズ全体の検索より先に、その巻だけを調べる
     # 2巻以上なら、まとめて調べたほうが問い合わせの回数が少なく、断られにくい
     # 本棚の本で抜けが埋まっても、データが遅れているなら新しい巻もないことが多いので調べる
     failed = False
-    single = bool(books) and max(len(missing), len(missing_volumes(books))) <= 1
+    single = (
+        bool(books)
+        and not yearly
+        and max(len(missing), len(missing_volumes(books))) <= 1
+    )
     if single:
-        added, failed = search_missing(asin, books, status, following=True)
+        added, failed = search_missing(asin, books, status)
         books += added
-        books.sort(key=lambda b: (b["number"] or 0, b["asin"]))
         if not missing_volumes(books):
-            return books, None
+            return add_following(asin, books, status)
     found = []
     # 断られた直後は、続けて問い合わせない
     if not failed:

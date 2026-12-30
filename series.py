@@ -15,7 +15,11 @@ import util
 API_URL = "https://ndlsearch.ndl.go.jp/api/opensearch"
 OPENBD_URL = "https://api.openbd.jp/v1/get"
 CACHE_FILE = "series_cache.json"
+# 保存する内容を変えたら増やす。古い保存内容は使わずに調べ直す
+CACHE_VERSION = 2
 CACHE_SECONDS = 7 * 24 * 60 * 60
+# 版の巻がこれより大きく離れていたら、続きとはみなさない
+MAX_EDITION_GAP = 10
 CACHE_LOCK = threading.Lock()
 # エラーのとき、最初の問い合わせからこの秒数が過ぎていたら、もうやり直さない
 RETRY_SECONDS = 90
@@ -59,10 +63,14 @@ def parse_volume(text):
     m = re.search(r"\d+(\.\d+)?", text)
     if m:
         return float(m.group())
-    m = re.search(r"[〇一二三四五六七八九十百]+", text)
+    # 「山本五十六の命運」のような副題の中の漢数字は巻ではない
+    m = re.match(
+        r"(?:第|[巻其][のノ之]?)?\s*([〇一二三四五六七八九十百]+)(?=\S{0,2}$|\s|[のノ之]巻)",
+        text,
+    )
     if m:
         total = digit = 0
-        for c in m.group():
+        for c in m.group(1):
             if c in "十百":
                 total += (digit or 1) * (10 if c == "十" else 100)
                 digit = 0
@@ -73,6 +81,14 @@ def parse_volume(text):
         if key in text:
             return float(order)
     return None
+
+
+def read_volume(volume, subtitle):
+    """巻の表記を(副題, 数値)にする。「24億脱出編3」「博多編第3巻」のように編ごとに数える巻は、編を副題とみなす"""
+    text = unicodedata.normalize("NFKC", volume)
+    if m := re.match(r"(?!\d+\s)([^&()]*編)\s*第?(\d+)巻?$", text):
+        return normalize(m.group(1)), float(m.group(2))
+    return subtitle, parse_volume(volume)
 
 
 def to_asin(isbn):
@@ -93,7 +109,7 @@ def request(params, retry=True):
     """
     start = time.time()
     for wait in (10, 20, 30, None) if retry else (None,):
-        response = requests.get(API_URL, params=params, timeout=120)
+        response = requests.get(API_URL, params=params, timeout=120 if retry else 30)
         if response.status_code != 429 and response.status_code < 500:
             break
         if wait is None or time.time() - start > RETRY_SECONDS:
@@ -123,14 +139,15 @@ def search(retry=True, **params):
         volume = (item.findtext(DCNDL + "volume") or "").strip()
         if not volume:
             title, volume = split_volume(title)
+        subtitle, number = read_volume(volume, split_title(title)[1])
         books.append(
             {
                 "asin": asin,
                 "title": title,
                 "reading": item.findtext(DCNDL + "titleTranscription") or "",
-                "subtitle": split_title(title)[1],
+                "subtitle": subtitle,
                 "volume": volume,
-                "number": parse_volume(volume),
+                "number": number,
                 "creator": item.findtext(DC + "creator") or "",
                 "publisher": normalize(item.findtext(DC + "publisher") or ""),
                 # 「KCDX ; 4305」のような通し番号は巻ごとに違うので除く
@@ -193,6 +210,10 @@ def select_edition(seed, books):
         found = {b["number"] for b in group}
         if len(found & numbers) * 2 > min(len(found), len(numbers)):
             continue
+        # 巻が大きく離れているものは、廉価版などを通し番号で数えた別の版
+        last = max((n or 0 for n in numbers), default=0)
+        if all((n or 0) > last + MAX_EDITION_GAP for n in found - numbers):
+            continue
         selected += [b for b in group if b["number"] not in numbers]
         numbers |= found
     for group in sorted(others.values(), key=len, reverse=True):
@@ -209,7 +230,11 @@ def load_cache():
         with open(CACHE_FILE, "r", encoding="utf-8") as f:
             cache = json.load(f)
         limit = time.time() - CACHE_SECONDS
-        return {k: v for k, v in cache.items() if v["time"] > limit}
+        return {
+            k: v
+            for k, v in cache.items()
+            if v["time"] > limit and v.get("version") == CACHE_VERSION
+        }
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return {}
 
@@ -217,7 +242,7 @@ def load_cache():
 def save_cache(key, books):
     with CACHE_LOCK:
         cache = load_cache()
-        cache[key] = {"time": time.time(), "books": books}
+        cache[key] = {"time": time.time(), "version": CACHE_VERSION, "books": books}
         try:
             with open(CACHE_FILE, "w", encoding="utf-8") as f:
                 json.dump(cache, f, ensure_ascii=False)
