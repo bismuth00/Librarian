@@ -239,9 +239,18 @@ def find_group(asin, books, groups):
 
 
 def add_owned(asin, books, groups, shelf_asins):
-    """検索結果に、同じシリーズの本棚の本のうち、入っていないものを加えて返す"""
+    """検索結果に入る本棚の本を、シリーズ情報のまとめ方にそろえて返す
+
+    同じシリーズの本のうち入っていないものを加え、別のシリーズの本は除く。
+    """
     group = find_group(asin, books, groups)
+    if not group:
+        return books
     volumes = {e["book"]["asin"]: (e["volume"], e["number"]) for e in group}
+    # 公開データの題名は、編や版が違っても同じことがあるので、混ざることがある
+    books = [
+        b for b in books if b["asin"] in volumes or b["asin"] not in shelf_asins
+    ]
     # 1巻だけ書名に巻がないときなど、検索結果で巻の分からない本は、本棚のほうの巻を使う
     for book in books:
         if book["number"] is None and book["asin"] in volumes:
