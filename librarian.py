@@ -1,4 +1,5 @@
 import json
+import threading
 
 import flet as ft
 
@@ -45,9 +46,25 @@ def main(page: ft.Page):
             page, [tab.content for group in groups for tab in group.tabs], get_view
         )
 
+        opened = get_view()
+
+        def keep_scroll(view):
+            if get_view() is not view:
+                view.scroll_position.restore()
+
         def on_change(_):
+            nonlocal opened
             focus.focus()
             view = get_view()
+            if opened is not view:
+                # 離れたタブの表示が消えてから指示しておくと、次に開いたときに
+                # 先頭が一瞬見えることなく、元の位置で表示される
+                timer = threading.Timer(0.3, keep_scroll, [opened])
+                timer.daemon = True
+                timer.start()
+                opened = view
+            # すぐに戻ってきて、上の指示が間に合わなかったときのため
+            view.scroll_position.restore()
             # 開いたときに読み込みを始めるタブがある
             if hasattr(view, "on_open"):
                 view.on_open()

@@ -107,6 +107,8 @@ class BooklogLocation(ft.Column):
             label="ISBN or ASIN", multiline=True, min_lines=5, max_lines=5
         )
         self.dropdown = util.create_dropdown_location(self.categories)
+        scroller = util.ScrollColumn(self.table)
+        self.scroll_position = util.ScrollPosition(scroller)
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
@@ -139,11 +141,6 @@ class BooklogLocation(ft.Column):
                         ),
                     ]
                 ),
-                ft.Column(
-                    controls=[self.table],
-                    scroll=ft.ScrollMode.AUTO,
-                    expand=True,
-                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                ),
+                scroller,
             ]
         )

@@ -247,6 +247,7 @@ class BooklogSeries(ft.Column):
                         self.shown += 1
                         number = self.shown
                         show(books, registered, shelf)
+                        self.scroll_position.reset()
                         show_banner(note or "", ft.Icons.INFO_OUTLINE)
                     if background:
                         job = (
@@ -329,6 +330,8 @@ class BooklogSeries(ft.Column):
         self.text = ft.TextField(
             label="書名 or ISBN or ASIN", on_submit=lambda _: submit()
         )
+        scroller = util.ScrollColumn(ft.SelectionArea(self.table))
+        self.scroll_position = util.ScrollPosition(scroller)
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
@@ -336,11 +339,6 @@ class BooklogSeries(ft.Column):
                 ft.Divider(),
                 self.summary,
                 self.banner,
-                ft.Column(
-                    controls=[ft.SelectionArea(self.table)],
-                    scroll=ft.ScrollMode.AUTO,
-                    expand=True,
-                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                ),
+                scroller,
             ]
         )

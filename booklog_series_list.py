@@ -20,10 +20,11 @@ class BooklogSeriesList(ft.Column):
             self.show(False)
 
     def build(self):
-        self.table = util.BookTable(
+        self.table = util.BookList(
             self.page, ["number", "title", "count", "categories"]
         )
-        self.table.columns[1].label.value = "シリーズ名"
+        self.table.labels[1].value = "シリーズ名"
+        self.scroll_position = util.ScrollPosition(self.table.view)
         self.summary = ft.Text("シリーズ一覧", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
         def append(item):
@@ -31,7 +32,7 @@ class BooklogSeriesList(ft.Column):
             # いくつかのカテゴリに分かれているときだけ、それぞれの冊数を付ける
             if len(names) > 1:
                 names = ["{} ({})".format(*c) for c in item["categories"]]
-            row = self.table.create_row(
+            cells = self.table.create_cells(
                 {
                     "title": item["title"],
                     "count": str(item["count"]),
@@ -39,9 +40,9 @@ class BooklogSeriesList(ft.Column):
                     "categories": "\n".join(names[:2]) + (" …" if names[2:] else ""),
                 }
             )
-            row.cells[-1].content.tooltip = "\n".join(names)
+            cells[-1].content.tooltip = "\n".join(names)
             # シリーズ名のすぐ右にボタンを置く。長いシリーズ名は、ボタンの分だけ狭くして省略する
-            cell = row.cells[1]
+            cell = cells[1]
             name = cell.content
             name.width = None
             name.expand = name.expand_loose = True
@@ -57,7 +58,7 @@ class BooklogSeriesList(ft.Column):
                 spacing=4,
                 width=self.table.widths["title"],
             )
-            self.table.rows.append(row)
+            self.table.rows.append(util.BookListRow(cells))
 
         def search(asin, name):
             """シリーズ名の一部か、シリーズに含まれる本で絞り込む"""
@@ -96,6 +97,8 @@ class BooklogSeriesList(ft.Column):
                     self.summary.value = "シリーズ一覧 {}シリーズ {}冊".format(
                         len(found), sum(s["count"] for s in found)
                     )
+                    if not reload:
+                        self.scroll_position.reset()
                     if asin or name:
                         self.summary.value += "(「{}」で絞り込み)".format(asin or name)
                     if self.shelf.missing:
@@ -137,11 +140,6 @@ class BooklogSeriesList(ft.Column):
                 ),
                 ft.Divider(),
                 self.summary,
-                ft.Column(
-                    controls=[ft.SelectionArea(self.table)],
-                    scroll=ft.ScrollMode.AUTO,
-                    expand=True,
-                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                ),
+                self.table,
             ]
         )

@@ -363,12 +363,50 @@ class CopyableText(ft.Row):
         self.value = value
 
 
-class BookTable(ft.DataTable):
-    """本の一覧。書名の列を、ほかの列が使わない幅いっぱいまで広げる
+class ScrollPosition:
+    """スクロールする部品の位置を覚えておき、タブを開き直したときに元の位置に戻す
 
-    columns には表示する列を順に渡す。幅はウィンドウに合わせて伸び縮みする。
+    タブを移ると部品が作り直されて、先頭に戻ってしまうため。
+    """
+
+    def __init__(self, control):
+        self.control = control
+        self.offset = 0
+        control.on_scroll = self.on_scroll
+        control.on_scroll_interval = 50
+
+    def on_scroll(self, e):
+        self.offset = e.pixels
+
+    def restore(self):
+        """元の位置に戻す。表示されていない間に呼ぶと、次に表示されたときに戻る"""
+        if self.offset:
+            self.control.scroll_to(offset=self.offset, duration=0)
+
+    def reset(self):
+        """別の内容を表示するときに、先頭に戻す"""
+        self.offset = 0
+        if self.control.page:
+            self.control.scroll_to(offset=0, duration=0)
+
+
+class ScrollColumn(ft.Column):
+    """表を入れる、縦にスクロールする入れ物"""
+
+    def __init__(self, content):
+        super().__init__(
+            controls=[content],
+            scroll=ft.ScrollMode.AUTO,
+            expand=True,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+        )
+
+
+class BookColumns:
+    """本の一覧の列。書名の列を、ほかの列が使わない幅いっぱいまで広げる
+
     入りきらない文字は 2 行で省略し、ツールチップで見せる。selectable にすると省略や縦の
-    中央揃えが効かないので、文字を選択させたいときは、テーブルごと ft.SelectionArea に入れる。
+    中央揃えが効かないので、文字を選択させたいときは、一覧ごと ft.SelectionArea に入れる。
     """
 
     LABELS = {
@@ -395,18 +433,11 @@ class BookTable(ft.DataTable):
     PAGE_PADDING = 24
     MIN_TITLE_WIDTH = 200
 
-    def __init__(self, page, columns):
+    def init_columns(self, page, columns):
         self.names = columns
         self.widths = self.calc_widths(page.width)
-        super().__init__(
-            # 1 冊もないときも列の位置が変わらないよう、見出しにも幅を付ける
-            columns=[
-                ft.DataColumn(ft.Text(self.LABELS[c], width=self.widths[c]))
-                for c in columns
-            ],
-            column_spacing=self.SPACING,
-            horizontal_margin=self.MARGIN,
-        )
+        # 1 冊もないときも列の位置が変わらないよう、見出しにも幅を付ける
+        self.labels = [ft.Text(self.LABELS[c], width=self.widths[c]) for c in columns]
         # イベントの受け手は 1 つしか持てないので、先に登録された処理も呼ぶ
         previous = page.on_resized
 
@@ -433,8 +464,8 @@ class BookTable(ft.DataTable):
         if widths == self.widths:
             return
         self.widths = widths
-        for name, column in zip(self.names, self.columns):
-            column.label.width = widths[name]
+        for name, label in zip(self.names, self.labels):
+            label.width = widths[name]
         for row in self.rows:
             for name, cell in zip(self.names, row.cells):
                 cell.content.width = widths[name]
@@ -442,7 +473,7 @@ class BookTable(ft.DataTable):
         if self.page:
             self.update()
 
-    def create_row(self, book):
+    def create_cells(self, book):
         def content(name):
             width = self.widths[name]
             if name == "number":
@@ -459,7 +490,67 @@ class BookTable(ft.DataTable):
                 tooltip=book[name],
             )
 
-        return ft.DataRow(cells=[ft.DataCell(content(name)) for name in self.names])
+        return [ft.DataCell(content(name)) for name in self.names]
+
+
+class BookTable(BookColumns, ft.DataTable):
+    """本の一覧。columns には表示する列を順に渡す。幅はウィンドウに合わせて伸び縮みする"""
+
+    def __init__(self, page, columns):
+        self.init_columns(page, columns)
+        super().__init__(
+            columns=[ft.DataColumn(label) for label in self.labels],
+            column_spacing=self.SPACING,
+            horizontal_margin=self.MARGIN,
+        )
+
+    def create_row(self, book):
+        return ft.DataRow(cells=self.create_cells(book))
+
+
+class BookListRow(ft.Container):
+    """BookList の 1 行。ft.DataRow と同じく cells で中身を読める"""
+
+    def __init__(self, cells):
+        super().__init__(
+            ft.Row([c.content for c in cells], spacing=BookColumns.SPACING),
+            padding=ft.padding.symmetric(horizontal=BookColumns.MARGIN),
+            border=ft.border.only(top=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT)),
+        )
+        self.cells = cells
+
+
+class BookList(BookColumns, ft.Column):
+    """BookTable と同じ見た目で、数百行あっても重くならない一覧。見出しは上に残る
+
+    ft.DataTable は、見えていない行も含めて、タブを開くたびにすべて描き直す。
+    ft.ListView は、行の高さがそろっていれば、見えている行だけを描く。
+    """
+
+    ROW_HEIGHT = 48
+    HEADING_HEIGHT = 56
+
+    def __init__(self, page, columns):
+        self.init_columns(page, columns)
+        for label in self.labels:
+            label.theme_style = ft.TextThemeStyle.TITLE_SMALL
+        self.view = ft.ListView(item_extent=self.ROW_HEIGHT, expand=True)
+        super().__init__(
+            [
+                ft.Container(
+                    ft.Row(self.labels, spacing=self.SPACING),
+                    height=self.HEADING_HEIGHT,
+                    padding=ft.padding.symmetric(horizontal=self.MARGIN),
+                ),
+                ft.Container(ft.SelectionArea(self.view), expand=True),
+            ],
+            spacing=0,
+            expand=True,
+        )
+
+    @property
+    def rows(self):
+        return self.view.controls
 
 
 def open_error_dialog(page, title):

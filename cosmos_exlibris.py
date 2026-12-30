@@ -77,6 +77,8 @@ class CosmosExlibris(ft.Column):
             ],
         )
 
+        scroller = util.ScrollColumn(self.table)
+        self.scroll_position = util.ScrollPosition(scroller)
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
@@ -87,11 +89,6 @@ class CosmosExlibris(ft.Column):
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
-                ft.Column(
-                    controls=[self.table],
-                    scroll=ft.ScrollMode.AUTO,
-                    expand=True,
-                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                ),
+                scroller,
             ]
         )

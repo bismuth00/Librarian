@@ -30,6 +30,8 @@ class Booklog(ft.Container):
             tabs = self.content
             tabs.selected_index = [tab.content for tab in tabs.tabs].index(series)
             tabs.update()
+            # コードからタブを変えたときは、イベントが起きない
+            tabs.on_change(None)
             series.search_books(asins)
 
         self.content = ft.Tabs(
