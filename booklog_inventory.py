@@ -12,12 +12,14 @@ import util
 
 
 class BooklogInventory(ft.Column):
-    def __init__(self, page, driver, categories, shelf):
+    def __init__(self, page, driver, categories, shelf, search_series):
         super().__init__()
         self.page = page
         self.driver = driver
         self.categories = categories
         self.shelf = shelf
+        # 本の ASIN を渡すと、シリーズ検索のタブで検索する関数
+        self.search_series = search_series
         self.category = None  # 棚卸中のカテゴリ。データ取得のあとに選び直しても変わらない
 
     def build(self):
@@ -34,6 +36,12 @@ class BooklogInventory(ft.Column):
             """moved_from は、別のカテゴリで見つかった本の、今のカテゴリ"""
             cells = self.table.create_cells(
                 {"asin": asin, "title": title, "tags": tags, "state": ""}
+            )
+            cells[2].content = util.TextWithButton(
+                cells[2].content,
+                util.SmallButton(
+                    ft.Icons.SEARCH, "シリーズ検索", lambda _: self.search_series(asin)
+                ),
             )
             cells[4].content = ft.Dropdown(
                 border_width=0,
