@@ -121,18 +121,22 @@ def is_same_title(result, keys):
     return bool(keys & {title_key(t) for t in titles if t})
 
 
-def check_author(details, creators):
-    """作者が同じなら True、違えば False を返す。日本語の名前が登録されていなければ None を返す"""
+def count_authors(details, creators):
+    """同じ作者の人数を返す。日本語の名前が登録されておらず、確かめられなければ None を返す"""
     unknown = not creators
+    same = set()
     for author_id in {a["author_id"] for a in details["authors"] if a.get("author_id")}:
         data = request("GET", "/authors/{}".format(author_id))
         names = [data.get("actualname"), *(n["name"] for n in data.get("associated") or [])]
         # 片仮名だけの読みがなは、漢字の名前と比べられない
         names = [n for n in names if n and re.search(r"[^\x00-\x7f]", n)]
-        if creators & {author.author_key(n) for n in names}:
-            return True
+        same |= creators & {author.author_key(n) for n in names}
+        if same and same == creators:
+            break
         unknown = unknown or not any(re.search(r"[一-龥ぁ-ゖ]", n) for n in names)
-    return None if unknown or not details["authors"] else False
+    if same:
+        return len(same)
+    return None if unknown or not details["authors"] else 0
 
 
 def search(titles, creators):
@@ -146,6 +150,7 @@ def search(titles, creators):
         if not key or key in asked:
             continue
         asked.add(key)
+        matched = []
         found = request(
             "POST",
             "/series/search",
@@ -161,8 +166,8 @@ def search(titles, creators):
             if series_id in uncertain:
                 continue
             details = request("GET", "/series/{}".format(series_id))
-            same = check_author(details, creators)
-            if same is False:
+            same = count_authors(details, creators)
+            if same == 0:
                 continue
             entry = {
                 "status": parse_status(details.get("status")),
@@ -170,9 +175,15 @@ def search(titles, creators):
                 "title": details.get("title") or "",
                 "url": details.get("url") or "",
             }
-            if same:
+            if same == len(creators):
                 return entry
-            uncertain[series_id] = entry
+            if same:
+                matched.append((same, entry))
+            else:
+                uncertain[series_id] = entry
+        # 原作が同じで漫画家の違う作品もあるので、同じ作者が最も多いものを選ぶ
+        if matched:
+            return max(matched, key=lambda m: m[0])[1]
     # 作者を確かめられなくても、同じ題名の作品がほかになければ、その作品とみなす
     if len(uncertain) == 1:
         return next(iter(uncertain.values()))
@@ -188,10 +199,19 @@ def load_cache():
         return []
 
 
+def is_same_series(asins, others):
+    """半分より多くの本が重なっていれば、同じシリーズとみなす
+
+    国会図書館のデータの誤りで、前後のシリーズの本が 1 冊だけ混ざっていることがある。
+    """
+    asins, others = set(asins), set(others)
+    return len(asins & others) * 2 > min(len(asins), len(others))
+
+
 def save_cache(asins, entry):
-    """asins のシリーズの状態を保存する。同じ本の入っている古い結果は置き換える"""
+    """asins のシリーズの状態を保存する。同じシリーズの古い結果は置き換える"""
     with cache_lock:
-        cache = [e for e in load_cache() if not set(e["asins"]) & set(asins)]
+        cache = [e for e in load_cache() if not is_same_series(e["asins"], asins)]
         cache.append({**entry, "asins": sorted(set(asins)), "time": time.time()})
         try:
             with open(CACHE_FILE, "w", encoding="utf-8") as f:
@@ -202,9 +222,8 @@ def save_cache(asins, entry):
 
 def find_saved(asins, cache=None):
     """保存した結果を返す。古くても返す。なければ None を返す"""
-    asins = set(asins)
     cache = load_cache() if cache is None else cache
-    return next((e for e in cache if asins & set(e["asins"])), None)
+    return next((e for e in cache if is_same_series(e["asins"], asins)), None)
 
 
 def is_fresh(entry):
