@@ -29,11 +29,13 @@ class BooklogSeriesList(ft.Column):
 
     def build(self):
         self.table = util.BookList(
-            self.page, ["number", "title", "count", "state", "categories"]
+            self.page, ["number", "title", "count", "status", "categories"]
         )
         self.table.labels[1].value = "シリーズ名"
-        self.table.labels[3].value = "状態 ({})".format(manga_status.SOURCE)
         self.table.labels[3].tooltip = "シリーズ検索をしたシリーズだけに表示します"
+        self.source = util.SourceLink(
+            manga_status.SOURCE_NOTE, manga_status.SOURCE_URL
+        )
         self.scroll_position = util.ScrollPosition(self.table.view)
         self.summary = ft.Text("シリーズ一覧", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
@@ -46,7 +48,7 @@ class BooklogSeriesList(ft.Column):
                 {
                     "title": item["title"],
                     "count": str(item["count"]),
-                    "state": "",
+                    "status": "",
                     # 2 行に収まらない分は、ツールチップで見せる
                     "categories": "\n".join(names[:2]) + (" …" if names[2:] else ""),
                 }
@@ -66,7 +68,7 @@ class BooklogSeriesList(ft.Column):
                     ft.Text(),
                     util.SmallButton(
                         ft.Icons.OPEN_IN_NEW,
-                        manga_status.SOURCE + "で見る",
+                        "作品のページを見る",
                         lambda e: self.page.launch_url(e.control.data),
                     ),
                 ],
@@ -85,6 +87,8 @@ class BooklogSeriesList(ft.Column):
                     text.value = entry["status"] if entry else ""
                     link.data = entry["url"] if entry else ""
                     link.visible = bool(link.data)
+                    # 状態を 1 つでも表示しているときは、出典を示す
+                    self.source.visible = self.source.visible or bool(entry)
                 self.page.update()
 
         def search(asin, name):
@@ -204,5 +208,6 @@ class BooklogSeriesList(ft.Column):
                 ft.Divider(),
                 self.summary,
                 self.table,
+                self.source,
             ]
         )

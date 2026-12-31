@@ -330,6 +330,20 @@ class SmallButton(ft.IconButton):
         )
 
 
+class SourceLink(ft.Row):
+    """画面の下の隅に小さく出す、データの出典。押すと url のページを開く"""
+
+    def __init__(self, text, url):
+        self.url = url
+        button = ft.TextButton(
+            content=ft.Text(text, size=11, color=ft.Colors.OUTLINE),
+            height=24,
+            style=ft.ButtonStyle(padding=ft.padding.symmetric(horizontal=8)),
+            on_click=lambda _: self.page.launch_url(self.url),
+        )
+        super().__init__([button], alignment=ft.MainAxisAlignment.END, visible=False)
+
+
 class CopyButton(SmallButton):
     """get_value の返す文字列をコピーするボタン"""
 
@@ -433,6 +447,7 @@ class BookColumns:
         "categories": "カテゴリ",
         "tags": "タグ",
         "state": "状態",
+        "status": "状態",
         "class_id": "管理番号",
         "inventory": "前回の棚卸",
         "checked": "確認済み",
@@ -447,6 +462,7 @@ class BookColumns:
         "categories": 168,
         "tags": 120,
         "state": 152,
+        "status": 88,
         "class_id": 88,
         "inventory": 160,
         "checked": 64,
