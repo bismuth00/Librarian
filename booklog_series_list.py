@@ -6,6 +6,7 @@ import book_volumes
 import flet as ft
 import manga_db
 import manga_status
+import row_menu
 import series
 import series_edit_dialog
 import series_edits
@@ -53,7 +54,7 @@ class BooklogSeriesList(ft.Column):
             "チェックは、その巻まですべて持っている印です"
         )
         self.table.labels[4].tooltip = (
-            "シリーズ検索をしたシリーズだけに表示します。鉛筆のボタンで、既刊と一緒に変えられます"
+            "シリーズ検索をしたシリーズだけに表示します。行の右端のメニューで、既刊と一緒に変えられます"
         )
         self.source = util.SourceLink(
             "状態と巻数の一部の出典: " + manga_status.SOURCE, manga_status.SOURCE_URL
@@ -66,6 +67,12 @@ class BooklogSeriesList(ft.Column):
             # いくつかのカテゴリに分かれているときだけ、それぞれの冊数を付ける
             if len(names) > 1:
                 names = ["{} ({})".format(*c) for c in item["categories"]]
+            # 作品のページが分かっているときだけ表示する
+            item["link"] = row_menu.create_item(
+                ft.Icons.OPEN_IN_NEW,
+                "作品のページを見る",
+                lambda: self.page.launch_url(item["link"].data),
+            )
             cells = self.table.create_cells(
                 {
                     "title": item["title"],
@@ -78,6 +85,14 @@ class BooklogSeriesList(ft.Column):
                         title=item["title"],
                         categories=[name for name, _ in item["categories"]],
                         asins=item["asins"],
+                        items=[
+                            row_menu.create_item(
+                                ft.Icons.EDIT,
+                                "状態と既刊を変える",
+                                lambda: edit_series(item),
+                            ),
+                            item["link"],
+                        ],
                     ),
                 }
             )
@@ -91,20 +106,6 @@ class BooklogSeriesList(ft.Column):
                 spacing=4,
                 width=cells[3].content.width,
             )
-            # 完結しているかどうか。手動で変えるボタンと、出典のページを開くボタンを付ける
-            cells[4].content = ft.Row(
-                [
-                    ft.Text(width=44),
-                    series_edit_dialog.EditButton(lambda _: edit_series(item)),
-                    util.SmallButton(
-                        ft.Icons.OPEN_IN_NEW,
-                        "作品のページを見る",
-                        lambda e: self.page.launch_url(e.control.data),
-                    ),
-                ],
-                spacing=4,
-                width=cells[4].content.width,
-            )
             return util.BookListRow(cells)
 
         def edit_series(item):
@@ -114,7 +115,7 @@ class BooklogSeriesList(ft.Column):
             )
 
         def status_of(row):
-            return row.cells[4].content.controls[0].value or STATUS_NONE
+            return row.cells[4].content.value or STATUS_NONE
 
         def has_status(item, row, status):
             return item["edited"] if status == STATUS_EDITED else status_of(row) == status
@@ -166,11 +167,11 @@ class BooklogSeriesList(ft.Column):
                     )
                     mark.visible = volumes.owns_all(item["group"], count)
                     mark.tooltip = "{}巻まですべて持っています".format(count)
-                    text, pencil, link = row.cells[4].content.controls
+                    text = row.cells[4].content
                     text.value = shown["status"] if shown else ""
-                    pencil.mark(edit)
-                    link.data = entry["url"] if entry else ""
-                    link.visible = bool(link.data)
+                    text.tooltip = "手動で変更しています" if edit else None
+                    item["link"].data = entry["url"] if entry else ""
+                    item["link"].visible = bool(item["link"].data)
                     # 状態を 1 つでも表示しているときは、出典を示す
                     self.source.visible = self.source.visible or bool(entry)
                 update_options()

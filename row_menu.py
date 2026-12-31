@@ -8,6 +8,11 @@ import util
 NOT_CATEGORIES = ("", util.UNREGISTERED, "エラー")
 
 
+def create_item(icon, text, action):
+    """action は、項目を選んだときに引数なしで呼ぶ関数"""
+    return ft.PopupMenuItem(icon=icon, text=text, height=40, on_click=lambda _: action())
+
+
 class RowMenu:
     """一覧の行の右端に置く、その行の本を調べたりコピーしたりするメニュー
 
@@ -41,11 +46,11 @@ class RowMenu:
         setattr(menu, name, None)
         return menu
 
-    def create(self, asin="", title="", author="", categories=(), asins=None, edit=None):
+    def create(self, asin="", title="", author="", categories=(), asins=None, items=()):
         """行にある項目だけを渡すと、その分のメニューを返す。項目がなければ空の部品を返す
 
         asins は、ASIN の列がない行で検索に使う本。
-        edit は、シリーズの状態と既刊を変えるダイアログを開く関数。
+        items は、そのタブだけにある項目。create_item で作る。
         """
         author = author.strip()
         asins = asins or ([asin] if asin else [])
@@ -53,9 +58,7 @@ class RowMenu:
         groups = []
 
         def item(icon, text, action, *args):
-            return ft.PopupMenuItem(
-                icon=icon, text=text, height=40, on_click=lambda _: action(*args)
-            )
+            return create_item(icon, text, lambda: action(*args))
 
         def add_tab(icon, text, action, *args):
             if action:
@@ -95,8 +98,7 @@ class RowMenu:
                     if category not in NOT_CATEGORIES
                 ]
             )
-        if edit:
-            groups.append([item(ft.Icons.EDIT, "状態と既刊を変える", edit)])
+        groups.append(list(items))
         texts = [("ASIN", asin), ("書名", title), ("作者名", author)]
         for icon, label, action in (
             (ft.Icons.OPEN_IN_BROWSER, "{}をブラウザで検索", self.search_web),
@@ -106,15 +108,15 @@ class RowMenu:
                 [item(icon, label.format(name), action, text) for name, text in texts if text]
             )
 
-        items = []
+        contents = []
         for group in filter(None, groups):
-            if items:
-                items.append(ft.PopupMenuItem())  # 中身がないと、区切り線になる
-            items.extend(group)
-        if not items:
+            if contents:
+                contents.append(ft.PopupMenuItem())  # 中身がないと、区切り線になる
+            contents.extend(group)
+        if not contents:
             return ft.Container()
         return ft.PopupMenuButton(
-            items=items,
+            items=contents,
             icon=ft.Icons.MORE_VERT,
             icon_size=20,
             icon_color=ft.Colors.OUTLINE,
