@@ -434,8 +434,11 @@ def find_known(asins):
     return known
 
 
-def find_local(asin):
-    """PCのデータから、ASIN の本と同じシリーズの本を巻の順に返す"""
+def find_local(asin, owned=()):
+    """PCのデータから、ASIN の本と同じシリーズの本を巻の順に返す
+
+    owned は、本棚にある同じシリーズの本の ASIN。
+    """
     with connect() as db:
         seeds = select(db, "asin = ?", asin)
         if not seeds:
@@ -469,6 +472,7 @@ def find_local(asin):
     selected = series.select_edition(seed, list(books.values()))
     selected = drop_variants(seed, drop_reissues(seed, selected))
     selected += find_continuation(seed, selected, list(books.values()))
+    selected = series.prefer_owned(selected, list(books.values()), owned)
     return sorted(selected, key=lambda b: (b["number"], b["asin"]))
 
 
@@ -603,24 +607,26 @@ def add_following(asin, books, status):
     return books, None
 
 
-def find_local_series(asin, status, add_owned):
+def find_local_series(asin, status, add_owned, owned=()):
     """PCのデータと本棚だけで、同じシリーズの本を探す。戻り値は(本のリスト, データで抜けている巻)
 
     add_owned は、検索結果に本棚の同じシリーズの本を加えて返す関数。
+    owned は、本棚にある同じシリーズの本の ASIN。
     """
     if not prepare(status):
         return [], []
     status("PCのデータでシリーズを検索中")
-    books = find_local(asin)
+    books = find_local(asin, owned)
     if not books:
         return [], []
     return add_owned(books), missing_volumes(books)
 
 
-def complete_series(asin, books, missing, status, add_owned):
+def complete_series(asin, books, missing, status, add_owned, owned=()):
     """find_local_series の結果に、足りない巻を国会図書館サーチで調べて加える
 
     時間がかかるので、画面では裏で呼ぶ。戻り値は(本のリスト, 注意の文か None)。
+    owned は、本棚にある同じシリーズの本の ASIN。
     問い合わせのたびに、その前に status を呼ぶ。保存した結果で足りれば呼ばない。status で例外を起こすと中断できる。
     """
     books = list(books)
@@ -647,7 +653,7 @@ def complete_series(asin, books, missing, status, add_owned):
     if not failed:
         status("国会図書館サーチでシリーズを検索中")
         try:
-            found = series.find_series(asin)
+            found = series.find_series(asin, owned)
         except Exception as e:
             if not books:
                 raise
