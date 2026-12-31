@@ -43,7 +43,7 @@ def main(page: ft.Page):
             tab = tabs.tabs[tabs.selected_index].content.content
             return tab.tabs[tab.selected_index].content
 
-        camera.CameraPanel(page, get_view)
+        camera_panel = camera.CameraPanel(page, get_view)
         groups = [tab.content.content for tab in tabs.tabs]
         focus = key_focus.KeyFocus(
             page, [tab.content for group in groups for tab in group.tabs], get_view
@@ -55,10 +55,13 @@ def main(page: ft.Page):
             if get_view() is not view:
                 view.scroll_position.restore()
 
-        def on_change(_):
+        def on_change(e):
             nonlocal opened
             focus.focus()
             view = get_view()
+            # 検索ボタンなど、コードからタブを開いたときは None が渡される
+            if e is None:
+                camera_panel.skip_seen(view)
             if opened is not view:
                 # 離れたタブの表示が消えてから指示しておくと、次に開いたときに
                 # 先頭が一瞬見えることなく、元の位置で表示される
