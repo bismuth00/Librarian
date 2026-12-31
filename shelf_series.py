@@ -6,6 +6,7 @@ import unicodedata
 from collections import Counter, defaultdict
 
 import author
+import book_volumes
 import series
 
 NUMBER = r"(?:\d{1,3}|(?:19|20)\d\d|[一二三四五六七八九十壱弐参]+)"
@@ -190,6 +191,7 @@ def group_shelf(shelf, known):
         groups[name_key(entry["name"])].append(entry)
     groups = merge_groups(dict(groups), known)
     for group in groups.values():
+        book_volumes.fill(group)
         unknown = [e for e in group if e["number"] is None]
         numbers = {e["number"] for e in group}
         # 巻のない本が1冊だけで、2巻があって1巻がなければ、その本が1巻
