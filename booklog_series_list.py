@@ -1,5 +1,6 @@
 import re
 import threading
+from collections import Counter
 
 import flet as ft
 import manga_db
@@ -8,6 +9,10 @@ import series
 import shelf_series
 import util
 import volumes
+
+# 状態で絞り込む欄の選択肢。シリーズの状態が空文字のものは、まだ調べていない
+STATUS_ALL = "all"
+STATUS_NONE = "none"
 
 
 class BooklogSeriesList(ft.Column):
@@ -18,7 +23,7 @@ class BooklogSeriesList(ft.Column):
         # シリーズの本の ASIN を渡すと、シリーズ検索のタブで検索する関数
         self.search_books = search_books
         self.series = None
-        self.applied = None  # 一覧に反映してある、入力欄の内容
+        self.applied = None  # 一覧に反映してある、入力欄と状態の欄の内容
         self.lock = threading.Lock()
 
     def on_open(self):
@@ -26,7 +31,7 @@ class BooklogSeriesList(ft.Column):
         if self.series is None:
             self.show(False)
         else:
-            self.update_statuses()
+            self.refresh()
 
     def build(self):
         self.table = util.BookList(
@@ -82,6 +87,20 @@ class BooklogSeriesList(ft.Column):
             )
             return util.BookListRow(cells)
 
+        def status_of(row):
+            return row.cells[4].content.controls[0].value or STATUS_NONE
+
+        def create_options():
+            """状態で絞り込む欄の選択肢を、シリーズの数を付けて作る"""
+            counts = Counter(status_of(row) for row in self.table.rows)
+            options = [(STATUS_ALL, "すべて", len(self.table.rows))]
+            options += [(s, s, counts[s]) for s in manga_status.ALL_STATUSES]
+            options.append((STATUS_NONE, "未確認", counts[STATUS_NONE]))
+            return [
+                ft.DropdownOption(key=key, text="{} ({})".format(text, count))
+                for key, text, count in options
+            ]
+
         def update_statuses():
             """シリーズ検索のときに保存した、完結しているかどうかと巻数を一覧に反映する"""
             cache = manga_status.load_cache()
@@ -100,7 +119,17 @@ class BooklogSeriesList(ft.Column):
                     link.visible = bool(link.data)
                     # 状態を 1 つでも表示しているときは、出典を示す
                     self.source.visible = self.source.visible or bool(entry)
+                self.status.options = create_options()
                 self.page.update()
+
+        def refresh():
+            """タブを開き直したときに、その間のシリーズ検索の結果を反映する"""
+            update_statuses()
+            with self.lock:
+                # 状態が変わったシリーズがあるかもしれないので、絞り込みをやり直す
+                if self.status.value != STATUS_ALL:
+                    apply()
+                    self.page.update()
 
         def search(asin, name):
             """シリーズ名の一部か、シリーズに含まれる本で絞り込む"""
@@ -114,18 +143,19 @@ class BooklogSeriesList(ft.Column):
             return matches
 
         def apply():
-            """入力欄の内容で一覧を絞り込む。見つからなければ、その理由を返す"""
+            """入力欄と状態の欄の内容で一覧を絞り込む。見つからなければ、その理由を返す"""
             error = None
             query = self.text.value
             matches = [False] * len(self.series)
-            condition = ""
+            conditions = []
+            status = self.status.value
             try:
                 asin, name = util.parse_query(query)
                 if name and not series.normalize(name):
                     error = "シリーズ名か ISBN、ASIN を入力してください"
                 elif asin or name:
                     matches = search(asin, name)
-                    condition = "(「{}」で絞り込み)".format(asin or name)
+                    conditions.append("「{}」".format(asin or name))
                     if not any(matches):
                         error = "「{}」のシリーズが見つかりませんでした".format(
                             asin or name
@@ -134,23 +164,34 @@ class BooklogSeriesList(ft.Column):
                     matches = [True] * len(self.series)
             except RuntimeError as e:
                 error = str(e)
+            if status != STATUS_ALL:
+                found = any(matches)
+                matches = [
+                    match and status_of(row) == status
+                    for match, row in zip(matches, self.table.rows)
+                ]
+                label = "未確認" if status == STATUS_NONE else status
+                conditions.append("状態「{}」".format(label))
+                if found and conditions[1:] and not any(matches):
+                    error = "{}のシリーズが見つかりませんでした".format("と".join(conditions))
             self.table.show_rows(matches)
             self.summary.value = error or "シリーズ一覧 {}シリーズ {}冊{}".format(
                 sum(matches),
                 sum(s["count"] for s, match in zip(self.series, matches) if match),
-                condition,
+                "({}で絞り込み)".format("と".join(conditions)) if conditions else "",
             )
             if self.shelf.missing:
                 self.summary.value += " ※本棚の{}冊を読み込めませんでした".format(
                     self.shelf.missing
                 )
-            self.applied = query
+            self.applied = query, status
             return error
 
         def on_change(_):
             # 速く打つと処理が重なるので、順番を待ってから、そのときの内容を 1 回だけ反映する
             with self.lock:
-                if self.series is None or self.text.value == self.applied:
+                current = self.text.value, self.status.value
+                if self.series is None or current == self.applied:
                     return
                 apply()
                 self.scroll_position.reset()
@@ -201,18 +242,26 @@ class BooklogSeriesList(ft.Column):
                         util.open_error_dialog(self.page, error)
 
         self.show = show
-        self.update_statuses = update_statuses
+        self.refresh = refresh
         self.text = ft.TextField(
             label="シリーズ名 or ISBN or ASIN",
             on_change=on_change,
             on_submit=lambda _: show(False),
+        )
+        self.status = ft.Dropdown(
+            label="状態",
+            value=STATUS_ALL,
+            options=create_options(),
+            on_change=on_change,
+            expand=True,
         )
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 ft.ResponsiveRow(
                     [
-                        ft.Column(col=10, controls=[self.text]),
+                        ft.Column(col=8, controls=[self.text]),
+                        ft.Row(col=2, controls=[self.status]),
                         ft.FilledButton(
                             "更新",
                             col=2,
