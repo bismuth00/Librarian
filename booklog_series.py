@@ -79,16 +79,16 @@ class BooklogSeries(ft.Column):
         # シリーズが完結しているかどうかと、その出典
         self.status = ft.Text(theme_style=ft.TextThemeStyle.TITLE_MEDIUM)
         self.pencil = series_edit_dialog.EditButton(lambda _: edit_status())
+        self.plus = util.SmallButton(
+            ft.Icons.ADD, "見つからない巻を手で加える", lambda _: add_volume()
+        )
+        # 同じ大きさでは、鉛筆より小さく見える
+        self.plus.icon_size = 18
         self.status_box = ft.Row(
             [
                 self.status,
                 self.pencil,
-                ft.TextButton(
-                    "巻を加える",
-                    icon=ft.Icons.ADD,
-                    tooltip="検索で見つからない巻を、手で加える",
-                    on_click=lambda _: add_volume(),
-                ),
+                self.plus,
             ],
             spacing=4,
             tight=True,
