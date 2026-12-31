@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 import flet as ft
 import util
 
@@ -45,6 +47,7 @@ class RowMenu:
             )
 
         if asin:
+            add(ft.Icons.OPEN_IN_BROWSER, "ASINをブラウザで検索", self.search_web, asin)
             add(ft.Icons.COPY, "ASINをコピー", self.copy, asin)
         if title:
             if asins and self.search_list:
@@ -62,6 +65,7 @@ class RowMenu:
                     self.search_series,
                     asins,
                 )
+            add(ft.Icons.OPEN_IN_BROWSER, "書名をブラウザで検索", self.search_web, title)
             add(ft.Icons.COPY, "書名をコピー", self.copy, title)
         if author.strip():
             if asins and self.search_author:
@@ -71,6 +75,7 @@ class RowMenu:
                     self.search_author,
                     asins[0],
                 )
+            add(ft.Icons.OPEN_IN_BROWSER, "作者名をブラウザで検索", self.search_web, author)
             add(ft.Icons.COPY, "作者名をコピー", self.copy, author)
         if self.open_inventory:
             # 変更前と変更後が同じときなどに、同じ項目を並べない
@@ -91,6 +96,12 @@ class RowMenu:
             icon_color=ft.Colors.OUTLINE,
             padding=0,
             tooltip="メニュー",
+        )
+
+    def search_web(self, text):
+        """普段使っているブラウザで、text の Google 検索を開く"""
+        self.page.launch_url(
+            "https://www.google.com/search?" + urlencode({"q": text})
         )
 
     def copy(self, text):
