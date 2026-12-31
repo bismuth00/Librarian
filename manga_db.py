@@ -539,23 +539,39 @@ def drop_wave_subtitle(title):
 
 
 def choose_volume(seed, books, found):
-    """1つの巻の検索結果から、シリーズの巻として足す本を選ぶ。なければ None を返す"""
+    """1つの巻の検索結果から、シリーズの巻として足す本を選ぶ。なければ None を返す
+
+    巻によって副題や出版社の書き方が違うことがあるので、seed と合う本がなければ、
+    books にある同じ題名のほかの巻とも比べる。
+    """
     keys = series.title_keys(drop_wave_subtitle(seed["title"]))
-    creators = series.creator_names(seed)
-    found = [
-        b
-        for b in found
-        if series.title_keys(drop_wave_subtitle(b["title"])) & keys
-        and b["subtitle"] == seed["subtitle"]
-        and ("文庫" in b["label"]) == ("文庫" in seed["label"])
-        and b["publisher"] == seed["publisher"]
-        # 「原作, 作画」のように、複数の作者が1つにまとまっていることもある
-        and any(c and c in s for c in series.creator_names(b) for s in creators)
+
+    def has_same_title(book):
+        return bool(series.title_keys(drop_wave_subtitle(book["title"])) & keys)
+
+    def is_same_edition(book, known):
+        return (
+            book["subtitle"] == known["subtitle"]
+            and ("文庫" in book["label"]) == ("文庫" in known["label"])
+            and book["publisher"] == known["publisher"]
+            # 「原作, 作画」のように、複数の作者が1つにまとまっていることもある
+            and any(
+                c and c in s
+                for c in series.creator_names(book)
+                for s in series.creator_names(known)
+            )
+        )
+
+    found = [b for b in found if has_same_title(b)]
+    # 本棚や手で加えた本は、出版社が分からないので比べられない
+    others = [b for b in books if b["publisher"] and has_same_title(b)]
+    matched = [b for b in found if is_same_edition(b, seed)] or [
+        b for b in found if any(is_same_edition(b, known) for known in others)
     ]
     # 特装版は通常版と ISBN の番号帯が違うことが多いので、シリーズに多い番号帯の本を選ぶ
     ranges = Counter(b["asin"][:5] for b in books)
     return max(
-        found,
+        matched,
         key=lambda b: (ranges[b["asin"][:5]], b["label"] == seed["label"]),
         default=None,
     )
