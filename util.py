@@ -467,7 +467,7 @@ class BookColumns:
         "categories": 168,
         "tags": 120,
         "state": 152,
-        "status": 88,
+        "status": 112,
         "class_id": 88,
         "inventory": 160,
         "checked": 64,

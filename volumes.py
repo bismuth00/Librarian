@@ -56,16 +56,18 @@ def find(group, shelf_asins):
     return count(books, group), any(EDITION.search(n) for n in names)
 
 
-def describe(volumes, edition, entry):
+def describe(volumes, edition, entry, fixed=0):
     """巻数と、画面の表示を返す。それより新しい巻が出ているかもしれなければ、前に「〜」を付ける
 
     volumes は PCのデータなどで分かった巻数、edition は別の版かどうか、
-    entry は manga_status の保存した結果(なければ None)。
+    entry は manga_status の保存した結果(なければ None)、fixed は手動で入れた巻数(なければ 0)。
     """
-    if not volumes:
+    if not volumes and not fixed:
         return 0, ""
     others = (entry or {}).get("volumes") or []
     finished = entry and entry["status"] in (manga_status.COMPLETE, manga_status.UNFINISHED)
+    if fixed:
+        return fixed, str(fixed) if finished else "〜{}".format(fixed)
     if finished and volumes in others:
         return volumes, str(volumes)
     # MangaUpdates には、PCのデータにまだない新しい巻が載っていることがある

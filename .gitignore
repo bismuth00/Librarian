@@ -11,6 +11,8 @@ series_cache.json
 status_cache.json
 volumes_cache.json
 book_volumes.json
+series_edits.json
+series_edits.json.tmp
 shelf_cache.json
 shelf_cache.json.tmp
 manga.db
