@@ -62,12 +62,24 @@ class Booklog(ft.Container):
             search_author,
             open_inventory,
         )
-        info = BooklogExlibris(self.page, self.driver, menu)
-        series_list = BooklogSeriesList(self.page, shelf, menu)
-        series = BooklogSeries(self.page, self.driver, shelf, menu)
-        authors = BooklogAuthor(self.page, self.driver, shelf, menu)
+        info = BooklogExlibris(
+            self.page, self.driver, menu.without("search_info")
+        )
+        series_list = BooklogSeriesList(
+            self.page, shelf, menu.without("search_list")
+        )
+        series = BooklogSeries(
+            self.page, self.driver, shelf, menu.without("search_series")
+        )
+        authors = BooklogAuthor(
+            self.page, self.driver, shelf, menu.without("search_author")
+        )
         inventory = BooklogInventory(
-            self.page, self.driver, self.categories, shelf, menu
+            self.page,
+            self.driver,
+            self.categories,
+            shelf,
+            menu.without("open_inventory"),
         )
 
         self.content = ft.Tabs(
