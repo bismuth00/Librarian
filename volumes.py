@@ -57,7 +57,7 @@ def find(group, shelf_asins):
 
 
 def describe(volumes, edition, entry):
-    """巻数を画面の表示にする。それより新しい巻が出ているかもしれなければ「〜」を付ける
+    """巻数を画面の表示にする。それより新しい巻が出ているかもしれなければ、前に「〜」を付ける
 
     volumes は PCのデータなどで分かった巻数、edition は別の版かどうか、
     entry は manga_status の保存した結果(なければ None)。
@@ -72,7 +72,7 @@ def describe(volumes, edition, entry):
     # 版によって巻の区切りが違うので、同じ版と考えられて、差が小さいときだけ使う
     if len(others) == 1 and not edition and volumes < others[0] <= volumes + MAX_GAP:
         volumes = others[0]
-    return "{}〜".format(volumes)
+    return "〜{}".format(volumes)
 
 
 def load_cache():
