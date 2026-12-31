@@ -157,7 +157,9 @@ def window_on_top(page):
 def get_book_info(driver, asin):
     driver.get("https://booklog.jp/edit/1/{}".format(asin))
     title = driver.find_element(By.CLASS_NAME, "titleLink").text
-    author = driver.find_element(By.CLASS_NAME, "item-info-author").text
+    author = driver.find_element(By.CLASS_NAME, "item-info-author")
+    # 作者は 1 行に 1 人ずつ書かれているが、text では改行が空白になり、区切りが分からなくなる
+    lines = author.get_attribute("textContent").splitlines()
     try:
         category = (
             Select(driver.find_element(By.NAME, "category_id"))
@@ -171,7 +173,8 @@ def get_book_info(driver, asin):
     return {
         "asin": asin,
         "title": title,
-        "author": author,
+        "author": author.text,
+        "authors": [line.strip() for line in lines if line.strip()],
         "category": category,
         "tags": tags,
     }

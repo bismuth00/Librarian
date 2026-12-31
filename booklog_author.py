@@ -25,7 +25,7 @@ class BooklogAuthor(ft.Column):
         return {
             "asin": asin,
             "title": info["title"],
-            "authors": author.split_authors([info["author"]]),
+            "authors": author.split_authors(info["authors"]),
         }
 
     def build(self):
