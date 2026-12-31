@@ -7,6 +7,7 @@ from booklog_location import BooklogLocation
 from booklog_inventory import BooklogInventory
 from booklog_series import BooklogSeries
 from booklog_series_list import BooklogSeriesList
+from browser_window import BrowserSwitch, BrowserWindow
 
 
 class Booklog(ft.Container):
@@ -16,10 +17,13 @@ class Booklog(ft.Container):
         self.config = config
         # build の中では進捗を表示できないので、時間のかかる処理はここで済ませる
         wait.status("ブクログにログイン中")
-        self.driver = util.login_booklog(self.config)
+        self.browser = BrowserWindow()
+        self.driver = self.browser.driver
+        util.login_booklog(self.config, self.browser, wait)
         wait.status("書棚の一覧を取得中")
         self.categories = util.get_book_categories(self.driver, self.config)
         wait.status("画面を準備中")
+        BrowserSwitch(self.page, self.browser, self.config)
 
     def build(self):
         shelf = author.Shelf(self.driver, self.config["username"])
