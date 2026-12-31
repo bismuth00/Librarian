@@ -1,8 +1,11 @@
 import threading
 
+import added_volume_dialog
+import added_volumes
 import flet as ft
 import manga_db
 import manga_status
+import row_menu
 import series
 import series_edit_dialog
 import series_edits
@@ -36,6 +39,8 @@ class BooklogSeries(ft.Column):
         # 状態を変えるダイアログに出す、題名と、巻数(volumes.find の結果)
         self.title = ""
         self.found = None, False
+        # 表示している検索結果の本
+        self.books = []
 
     def find_owned(self, books, categories, shelf):
         """未登録の本のうち、同じ巻の別の版が本棚にあるものを {ASIN: 本棚の本} で返す"""
@@ -72,7 +77,19 @@ class BooklogSeries(ft.Column):
         self.status = ft.Text(theme_style=ft.TextThemeStyle.TITLE_MEDIUM)
         self.pencil = series_edit_dialog.EditButton(lambda _: edit_status())
         self.status_box = ft.Row(
-            [self.status, self.pencil], spacing=4, tight=True, visible=False
+            [
+                self.status,
+                self.pencil,
+                ft.TextButton(
+                    "巻を加える",
+                    icon=ft.Icons.ADD,
+                    tooltip="検索で見つからない巻を、手で加える",
+                    on_click=lambda _: add_volume(),
+                ),
+            ],
+            spacing=4,
+            tight=True,
+            visible=False,
         )
         self.source = util.SourceLink(
             manga_status.SOURCE_NOTE, manga_status.SOURCE_URL
@@ -94,7 +111,11 @@ class BooklogSeries(ft.Column):
         def edit_status():
             """状態と既刊の巻数を、手動で変えるダイアログを開く"""
             count, edition = self.found
-            count = max(count or 0, volumes.find_saved(self.members, volumes.load_cache()))
+            count = max(
+                count or 0,
+                volumes.find_saved(self.members, volumes.load_cache()),
+                added_volumes.last(self.members, added_volumes.load()),
+            )
             series_edit_dialog.open_dialog(
                 self.page,
                 self.title,
@@ -103,6 +124,27 @@ class BooklogSeries(ft.Column):
                 volumes.describe(count, edition, self.entry)[1],
                 self.on_open,
             )
+
+        def add_volume():
+            """検索で見つからない巻を手で加えるダイアログを開く"""
+            members = self.members
+            added_volume_dialog.open_dialog(
+                self.page,
+                self.driver,
+                self.title,
+                members,
+                self.books,
+                lambda: submit(members),
+            )
+
+        def remove_volume(asin):
+            """手で加えた巻を取り消す"""
+            try:
+                added_volumes.remove(asin)
+            except RuntimeError as e:
+                util.open_error_dialog(self.page, str(e))
+                return
+            submit([a for a in self.members if a != asin])
 
         def check_status(number, asins, titles, creators):
             """完結しているかどうかを裏で調べて表示する。number は表示した結果の番号"""
@@ -128,8 +170,20 @@ class BooklogSeries(ft.Column):
             self.banner.visible = bool(message)
 
         def append(book, category):
+            items = []
+            if book.get("added"):
+                items.append(
+                    row_menu.create_item(
+                        ft.Icons.PLAYLIST_REMOVE,
+                        "手で加えた巻を取り消す",
+                        lambda: remove_volume(book["asin"]),
+                    )
+                )
             menu = self.menu.create(
-                asin=book["asin"], title=book["title"], categories=[category]
+                asin=book["asin"],
+                title=book["title"],
+                categories=[category],
+                items=items,
             )
             row = self.table.create_row({**book, "category": category, "menu": menu})
             if category == UNREGISTERED:
@@ -149,6 +203,7 @@ class BooklogSeries(ft.Column):
 
         def show(books, registered, shelf):
             """検索結果を表にする。registered は get_registered_books の結果"""
+            self.books = books
             categories = {a: b["category"] for a, b in registered.items() if b}
             others = self.find_owned(books, categories, shelf)
             owned = 0
@@ -224,7 +279,7 @@ class BooklogSeries(ft.Column):
                     # 「シリーズ情報」にも、見つかった巻数を表示できるようにする
                     volumes.save(
                         same_series + [b["asin"] for b in found],
-                        volumes.count(found, group),
+                        volumes.count(added_volumes.drop(found), group),
                         complete=not note,
                     )
                 # 国会図書館サーチでも見つからない本は、本棚の本だけを表示する
@@ -278,6 +333,9 @@ class BooklogSeries(ft.Column):
                         asin = manga_db.choose_known(asins, wait.status)
                     else:
                         asin, name = util.parse_query(self.text.value)
+                        # 手で加えた巻はデータにないので、同じシリーズの本で調べる
+                        if asin and (others := added_volumes.find_series(asin)):
+                            asin = manga_db.choose_known(others, wait.status)
                     if not asin:
                         if not series.normalize(name):
                             if name:
@@ -307,7 +365,9 @@ class BooklogSeries(ft.Column):
 
                     # 持っている本がデータになくても、検索結果に出るようにする
                     def add_owned(books):
-                        return shelf_series.add_owned(asin, books, groups, shelf_asins)
+                        return added_volumes.fill(
+                            shelf_series.add_owned(asin, books, groups, shelf_asins)
+                        )
 
                     local, missing = manga_db.find_local_series(
                         asin, wait.status, add_owned, same_series
@@ -350,7 +410,7 @@ class BooklogSeries(ft.Column):
                     check = (
                         number,
                         members,
-                        *shelf_series.describe_series(books, group),
+                        *shelf_series.describe_series(added_volumes.drop(books), group),
                     )
                     if background:
                         job = (
