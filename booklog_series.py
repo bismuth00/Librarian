@@ -228,13 +228,15 @@ class BooklogSeries(ft.Column):
                         asin = candidates[0][0]["asin"]
                     shelf, groups = load_shelf(wait)
                     shelf_asins = {b["asin"] for b in shelf}
+                    # 持っている巻と同じ版の本を選べるようにする
+                    same_series = shelf_series.find_owned(asin, groups)
+                    # データからほかの巻が見つからなければ、持っている別の巻で調べる
+                    asin = manga_db.choose_linked(asin, same_series, wait.status)
 
                     # 持っている本がデータになくても、検索結果に出るようにする
                     def add_owned(books):
                         return shelf_series.add_owned(asin, books, groups, shelf_asins)
 
-                    # 持っている巻と同じ版の本を選べるようにする
-                    same_series = shelf_series.find_owned(asin, groups)
                     local, missing = manga_db.find_local_series(
                         asin, wait.status, add_owned, same_series
                     )
