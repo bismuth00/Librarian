@@ -2,6 +2,7 @@ import re
 import threading
 from collections import Counter
 
+import book_volumes
 import flet as ft
 import manga_db
 import manga_status
@@ -153,6 +154,28 @@ class BooklogSeriesList(ft.Column):
                     apply()
                     self.page.update()
 
+        def lookup_volumes(found, shelf_asins):
+            """書名に巻のない本の巻を裏で調べ、分かったら一覧に反映する"""
+            unknown = [
+                e["book"]["asin"]
+                for item in found
+                for e in item["group"]
+                if e["number"] is None
+            ]
+            if not unknown:
+                return
+            book_volumes.lookup(unknown)
+            filled = False
+            for item in found:
+                if book_volumes.fill(item["group"]):
+                    item["volumes"], item["edition"] = volumes.find(
+                        item["group"], shelf_asins
+                    )
+                    filled = True
+            # 調べている間に「更新」で読み込み直していたら、新しい一覧のほうに任せる
+            if filled and self.series is found:
+                update_statuses()
+
         def search(asin, name):
             """シリーズ名の一部か、シリーズに含まれる本で絞り込む"""
             if asin:
@@ -245,6 +268,9 @@ class BooklogSeriesList(ft.Column):
                             self.keys = [shelf_series.search_key(s["title"]) for s in found]
                             self.table.rows[:] = rows
                             self.applied = None
+                        threading.Thread(
+                            target=lookup_volumes, args=(found, shelf_asins), daemon=True
+                        ).start()
                     update_statuses()
                     with self.lock:
                         error = apply()
