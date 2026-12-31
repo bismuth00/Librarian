@@ -7,6 +7,7 @@ import manga_status
 import series
 import shelf_series
 import util
+import volumes
 
 
 class BooklogSeriesList(ft.Column):
@@ -29,12 +30,15 @@ class BooklogSeriesList(ft.Column):
 
     def build(self):
         self.table = util.BookList(
-            self.page, ["number", "title", "count", "status", "categories"]
+            self.page, ["number", "title", "count", "volumes", "status", "categories"]
         )
         self.table.labels[1].value = "シリーズ名"
-        self.table.labels[3].tooltip = "シリーズ検索をしたシリーズだけに表示します"
+        self.table.labels[3].tooltip = (
+            "出版されている巻数です。「〜」は、それより多いかもしれないものです"
+        )
+        self.table.labels[4].tooltip = "シリーズ検索をしたシリーズだけに表示します"
         self.source = util.SourceLink(
-            manga_status.SOURCE_NOTE, manga_status.SOURCE_URL
+            "状態と巻数の一部の出典: " + manga_status.SOURCE, manga_status.SOURCE_URL
         )
         self.scroll_position = util.ScrollPosition(self.table.view)
         self.summary = ft.Text("シリーズ一覧", theme_style=ft.TextThemeStyle.TITLE_LARGE)
@@ -48,6 +52,7 @@ class BooklogSeriesList(ft.Column):
                 {
                     "title": item["title"],
                     "count": str(item["count"]),
+                    "volumes": "",
                     "status": "",
                     # 2 行に収まらない分は、ツールチップで見せる
                     "categories": "\n".join(names[:2]) + (" …" if names[2:] else ""),
@@ -63,7 +68,7 @@ class BooklogSeriesList(ft.Column):
                 ),
             )
             # 完結しているかどうか。押すと、出典のページを開く
-            cells[3].content = ft.Row(
+            cells[4].content = ft.Row(
                 [
                     ft.Text(),
                     util.SmallButton(
@@ -73,17 +78,23 @@ class BooklogSeriesList(ft.Column):
                     ),
                 ],
                 spacing=4,
-                width=cells[3].content.width,
+                width=cells[4].content.width,
             )
             return util.BookListRow(cells)
 
         def update_statuses():
-            """シリーズ検索のときに保存した、完結しているかどうかの結果を一覧に反映する"""
+            """シリーズ検索のときに保存した、完結しているかどうかと巻数を一覧に反映する"""
             cache = manga_status.load_cache()
+            saved = volumes.load_cache()
             with self.lock:
                 for item, row in zip(self.series, self.table.rows):
                     entry = manga_status.find_saved(item["asins"], cache)
-                    text, link = row.cells[3].content.controls
+                    row.cells[3].content.value = volumes.describe(
+                        max(item["volumes"] or 0, volumes.find_saved(item["asins"], saved)),
+                        item["edition"],
+                        entry,
+                    )
+                    text, link = row.cells[4].content.controls
                     text.value = entry["status"] if entry else ""
                     link.data = entry["url"] if entry else ""
                     link.visible = bool(link.data)
@@ -158,6 +169,12 @@ class BooklogSeriesList(ft.Column):
                         )
                         known = manga_db.find_known([b["asin"] for b in books])
                         found = shelf_series.group_books(books, known)
+                        wait.status("出版されている巻数を確認中")
+                        shelf_asins = {b["asin"] for b in books}
+                        for item in found:
+                            item["volumes"], item["edition"] = volumes.find(
+                                item["group"], shelf_asins
+                            )
                         wait.status("一覧を表示中")
                         rows = [create_row(item) for item in found]
                         with self.lock:

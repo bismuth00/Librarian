@@ -100,6 +100,14 @@ def parse_status(text):
     return UNKNOWN
 
 
+def parse_volumes(text):
+    """「8 Volumes (Complete)」のような欄から巻数を読む。別の版の巻数もあれば、そのあとに並べる"""
+    lines = (text or "").splitlines()
+    lines.sort(key=lambda line: bool(EDITION_LINE.search(line)))
+    pattern = re.compile(r"\s*(\d+)\s+(?:\w+\s+)?Volumes?\b", re.IGNORECASE)
+    return [int(m[1]) for m in map(pattern.match, lines) if m]
+
+
 def is_same_title(result, keys):
     """検索結果の題名が同じかどうかを返す。同じ題名の作品には「題名 (作者)」と付いている"""
     titles = [result.get("hit_title") or "", result["record"].get("title") or ""]
@@ -152,6 +160,7 @@ def search(titles, creators):
                 continue
             entry = {
                 "status": parse_status(details.get("status")),
+                "volumes": parse_volumes(details.get("status")),
                 "title": details.get("title") or "",
                 "url": details.get("url") or "",
             }

@@ -223,6 +223,7 @@ def group_books(shelf, known):
             # 冊数の多いカテゴリから順に (カテゴリ, 冊数) を並べる
             "categories": Counter(e["book"]["category"] for e in group).most_common(),
             "asins": [e["book"]["asin"] for e in group],
+            "group": group,
         }
         for group in group_shelf(shelf, known)
         if len(group) > 1

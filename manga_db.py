@@ -431,6 +431,21 @@ def choose_linked(asin, owned, status):
     return asin
 
 
+def find_linked(owned):
+    """本棚にある同じシリーズの本のどれかを使って、PCのデータから同じシリーズの本を探す
+
+    choose_linked と違って、データの更新は始めない。データがまだなければ空にする。
+    """
+    found = []
+    if read_meta():
+        for asin in owned:
+            books = find_local(asin, owned)
+            if len(books) > 1:
+                return books
+            found = found or books
+    return found
+
+
 def find_known(asins):
     """PCのデータにある本を {ASIN: 本} で返す。データがまだなければ空にする"""
     if not read_meta():
