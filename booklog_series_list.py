@@ -39,7 +39,8 @@ class BooklogSeriesList(ft.Column):
         )
         self.table.labels[1].value = "シリーズ名"
         self.table.labels[3].tooltip = (
-            "出版されている巻数です。「〜30」は30巻まで確認できたもので、さらに出ているかもしれません"
+            "出版されている巻数です。「〜30」は30巻まで確認できたもので、さらに出ているかもしれません。\n"
+            "チェックは、その巻まですべて持っている印です"
         )
         self.table.labels[4].tooltip = "シリーズ検索をしたシリーズだけに表示します"
         self.source = util.SourceLink(
@@ -71,6 +72,15 @@ class BooklogSeriesList(ft.Column):
                     "シリーズ検索",
                     lambda _: self.search_books(item["asins"]),
                 ),
+            )
+            # 出版されている巻数。すべて持っていれば、横に印を付ける
+            cells[3].content = ft.Row(
+                [
+                    ft.Text(width=40),
+                    ft.Icon(ft.Icons.CHECK_CIRCLE, size=18, color=ft.Colors.GREEN),
+                ],
+                spacing=4,
+                width=cells[3].content.width,
             )
             # 完結しているかどうか。押すと、出典のページを開く
             cells[4].content = ft.Row(
@@ -117,11 +127,14 @@ class BooklogSeriesList(ft.Column):
             with self.lock:
                 for item, row in zip(self.series, self.table.rows):
                     entry = manga_status.find_saved(item["asins"], cache)
-                    row.cells[3].content.value = volumes.describe(
+                    text, mark = row.cells[3].content.controls
+                    count, text.value = volumes.describe(
                         max(item["volumes"] or 0, volumes.find_saved(item["asins"], saved)),
                         item["edition"],
                         entry,
                     )
+                    mark.visible = volumes.owns_all(item["group"], count)
+                    mark.tooltip = "{}巻まですべて持っています".format(count)
                     text, link = row.cells[4].content.controls
                     text.value = entry["status"] if entry else ""
                     link.data = entry["url"] if entry else ""

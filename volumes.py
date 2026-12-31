@@ -57,22 +57,34 @@ def find(group, shelf_asins):
 
 
 def describe(volumes, edition, entry):
-    """巻数を画面の表示にする。それより新しい巻が出ているかもしれなければ、前に「〜」を付ける
+    """巻数と、画面の表示を返す。それより新しい巻が出ているかもしれなければ、前に「〜」を付ける
 
     volumes は PCのデータなどで分かった巻数、edition は別の版かどうか、
     entry は manga_status の保存した結果(なければ None)。
     """
     if not volumes:
-        return ""
+        return 0, ""
     others = (entry or {}).get("volumes") or []
     finished = entry and entry["status"] in (manga_status.COMPLETE, manga_status.UNFINISHED)
     if finished and volumes in others:
-        return str(volumes)
+        return volumes, str(volumes)
     # MangaUpdates には、PCのデータにまだない新しい巻が載っていることがある
     # 版によって巻の区切りが違うので、同じ版と考えられて、差が小さいときだけ使う
     if len(others) == 1 and not edition and volumes < others[0] <= volumes + MAX_GAP:
         volumes = others[0]
-    return "〜{}".format(volumes)
+    return volumes, "〜{}".format(volumes)
+
+
+def owns_all(group, volumes):
+    """1 巻から volumes 巻までを、抜けなく持っているかどうかを返す
+
+    同じ巻を 2 冊持っていることなどがあるので、冊数ではなく巻で調べる。
+    """
+    numbers = {e["number"] for e in group if manga_db.has_digit(e)}
+    missing = sum(number not in numbers for number in range(1, volumes + 1))
+    # 「上」「下」のような巻は、どれかの巻に当たるとみなす。巻の分からない本は数えない
+    parts = {e["number"] for e in group if e["number"] and not manga_db.has_digit(e)}
+    return volumes > 0 and missing <= len(parts)
 
 
 def load_cache():
