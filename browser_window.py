@@ -1,5 +1,6 @@
 import atexit
 import ctypes
+import subprocess
 import threading
 import time
 from ctypes import wintypes
@@ -13,6 +14,7 @@ import util
 WINDOW_CLASS = "Chrome_WidgetWin_1"
 FIND_SECONDS = 5  # 起動したブラウザのウィンドウが見つかるのを待つ上限
 WATCH_INTERVAL = 0.5
+INTERRUPT_SECONDS = 2  # Ctrl+C で ChromeDriver が終わるのを待つ上限
 SW_HIDE = 0
 SW_SHOW = 5
 SW_RESTORE = 9
@@ -59,6 +61,22 @@ def find_window(pid):
     return found[0] if found else None
 
 
+BROWSERS = []  # アプリの終了時に閉じるブラウザ
+STARTING = threading.Lock()  # ブラウザの起動中に持つ
+
+
+def interrupt():
+    """Ctrl+C での終了時に、ブラウザが残らないようにする。以後、新しいブラウザは起動しない"""
+    # 起動の途中なら、終わるのを待ってから閉じる。隠れたまま残ると気付けない
+    STARTING.acquire()
+    for browser in BROWSERS:
+        try:
+            # Ctrl+C は同じコンソールの ChromeDriver にも届き、Chrome と一緒に終わる
+            browser.driver.service.process.wait(INTERRUPT_SECONDS)
+        except subprocess.TimeoutExpired:
+            browser.quit()
+
+
 class BrowserWindow:
     """ブクログの情報取得に使う Chrome。普段はウィンドウを隠しておく
 
@@ -70,10 +88,17 @@ class BrowserWindow:
         self.options.set_capability("pageLoadStrategy", "eager")
         # 隠すまでの間に一瞬見えてしまわないよう、画面の外で起動する
         self.options.add_argument("--window-position=-32000,-32000")
-        self.driver = webdriver.Chrome(options=self.options)
+        with STARTING:
+            self.driver = webdriver.Chrome(options=self.options)
+            BROWSERS.append(self)
         # 終了時に必ず閉じる。カメラのスレッドが画面を参照したままだと、自動では閉じない
-        atexit.register(self.driver.quit)
+        atexit.register(self.quit)
         self.setup()
+
+    def quit(self):
+        # ChromeDriver がもう終わっていると、quit は応答を待って 16 秒ほど戻ってこない
+        if self.driver.service.process.poll() is None:
+            self.driver.quit()
 
     def setup(self):
         self.driver.implicitly_wait(0)
