@@ -2,27 +2,23 @@ import flet as ft
 import util
 
 class CosmosExlibris(ft.Column):
-    def __init__(self, page, books):
+    def __init__(self, page, books, menu):
         super().__init__()
         self.page = page
         self.books = books
+        self.menu = menu
 
     def build(self):
         self.list = ft.Column()
 
         def appendBookTable(book):
+            menu = self.menu.create(
+                title=book["title"], categories=[book["category"]]
+            )
             self.table.rows.insert(
                 0,
-                ft.DataRow(
-                    cells=[
-                        ft.DataCell(
-                            ft.Text(len(self.table.rows) + 1, selectable=True)
-                        ),
-                        ft.DataCell(ft.Text(book["class_id"], selectable=True)),
-                        ft.DataCell(ft.Text(book["category"], selectable=True)),
-                        ft.DataCell(ft.Text(book["title"], selectable=True)),
-                        ft.DataCell(ft.Text(book.get("location", "不明"), selectable=True)),
-                    ]
+                self.table.create_row(
+                    {**book, "location": book.get("location", "不明"), "menu": menu}
                 ),
             )
             self.list.clean()
@@ -66,18 +62,11 @@ class CosmosExlibris(ft.Column):
 
         self.text = ft.TextField(label="管理番号 or ISBN", on_change=change, on_submit=submit)
 
-        self.table = ft.DataTable(
-            sort_column_index=1,
-            columns=[
-                ft.DataColumn(ft.Text("")),
-                ft.DataColumn(ft.Text("管理番号")),
-                ft.DataColumn(ft.Text("カテゴリ")),
-                ft.DataColumn(ft.Text("書名")),
-                ft.DataColumn(ft.Text("場所")),
-            ],
+        self.table = util.BookTable(
+            self.page, ["number", "class_id", "category", "title", "location", "menu"]
         )
 
-        scroller = util.ScrollColumn(self.table)
+        scroller = util.ScrollColumn(ft.SelectionArea(self.table))
         self.scroll_position = util.ScrollPosition(scroller)
         self.controls.extend(
             [

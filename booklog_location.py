@@ -8,21 +8,16 @@ import util
 
 
 class BooklogLocation(ft.Column):
-    def __init__(self, page, driver, categories):
+    def __init__(self, page, driver, categories, menu):
         super().__init__()
         self.page = page
         self.driver = driver
         self.categories = categories
+        self.menu = menu
 
     def build(self):
-        self.table = ft.DataTable(
-            columns=[
-                ft.DataColumn(ft.Text("")),
-                ft.DataColumn(ft.Text("ASIN")),
-                ft.DataColumn(ft.Text("書名")),
-                ft.DataColumn(ft.Text("変更前")),
-                ft.DataColumn(ft.Text("変更後")),
-            ],
+        self.table = util.BookTable(
+            self.page, ["number", "asin", "title", "before", "after", "menu"]
         )
 
         def clear():
@@ -68,24 +63,20 @@ class BooklogLocation(ft.Column):
                                 if c["text"] == book["category"]
                             )
                         )["count"] -= 1
+                        menu = self.menu.create(
+                            asin=book["asin"],
+                            title=book["title"],
+                            categories=[book["category"], category_val],
+                        )
                         self.table.rows.insert(
                             0,
-                            ft.DataRow(
-                                cells=[
-                                    ft.DataCell(
-                                        ft.Text(
-                                            len(self.table.rows) + 1, selectable=True
-                                        )
-                                    ),
-                                    ft.DataCell(util.CopyableText(book["asin"])),
-                                    ft.DataCell(
-                                        ft.Text(book["title"], selectable=True)
-                                    ),
-                                    ft.DataCell(
-                                        ft.Text(book["category"], selectable=True)
-                                    ),
-                                    ft.DataCell(ft.Text(category_val, selectable=True)),
-                                ]
+                            self.table.create_row(
+                                {
+                                    **book,
+                                    "before": book["category"],
+                                    "after": category_val,
+                                    "menu": menu,
+                                }
                             ),
                         )
                     else:
@@ -107,7 +98,7 @@ class BooklogLocation(ft.Column):
             label="ISBN or ASIN", multiline=True, min_lines=5, max_lines=5
         )
         self.dropdown = util.create_dropdown_location(self.categories)
-        scroller = util.ScrollColumn(self.table)
+        scroller = util.ScrollColumn(ft.SelectionArea(self.table))
         self.scroll_position = util.ScrollPosition(scroller)
         self.controls.extend(
             [

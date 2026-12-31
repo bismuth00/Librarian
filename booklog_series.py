@@ -20,11 +20,12 @@ class Cancelled(Exception):
 
 
 class BooklogSeries(ft.Column):
-    def __init__(self, page, driver, shelf):
+    def __init__(self, page, driver, shelf, menu):
         super().__init__()
         self.page = page
         self.driver = driver
         self.shelf = shelf
+        self.menu = menu
         # 画面に結果を出すたびに増やす。裏の検索が、別の検索の結果を上書きしないため
         self.shown = 0
         self.lock = threading.Lock()
@@ -50,7 +51,7 @@ class BooklogSeries(ft.Column):
 
     def build(self):
         self.table = util.BookTable(
-            self.page, ["number", "asin", "title", "volume", "category"]
+            self.page, ["number", "asin", "title", "volume", "category", "menu"]
         )
         self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
         # 裏の検索が続いているかどうかと、その結果を表示する帯
@@ -105,9 +106,12 @@ class BooklogSeries(ft.Column):
             self.banner.visible = bool(message)
 
         def append(book, category):
-            row = self.table.create_row({**book, "category": category})
+            menu = self.menu.create(
+                asin=book["asin"], title=book["title"], categories=[category]
+            )
+            row = self.table.create_row({**book, "category": category, "menu": menu})
             if category == UNREGISTERED:
-                row.cells[-1].content.color = ft.Colors.ERROR
+                row.cells[4].content.color = ft.Colors.ERROR
             self.table.rows.append(row)
 
         def load_shelf(wait):

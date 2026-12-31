@@ -12,19 +12,18 @@ import util
 
 
 class BooklogInventory(ft.Column):
-    def __init__(self, page, driver, categories, shelf, search_series):
+    def __init__(self, page, driver, categories, shelf, menu):
         super().__init__()
         self.page = page
         self.driver = driver
         self.categories = categories
         self.shelf = shelf
-        # 本の ASIN を渡すと、シリーズ検索のタブで検索する関数
-        self.search_series = search_series
+        self.menu = menu
         self.category = None  # 棚卸中のカテゴリ。データ取得のあとに選び直しても変わらない
 
     def build(self):
         self.table = util.BookList(
-            self.page, ["number", "asin", "title", "tags", "state"]
+            self.page, ["number", "asin", "title", "tags", "state", "menu"]
         )
         self.scroll_position = util.ScrollPosition(self.table.view)
 
@@ -35,13 +34,13 @@ class BooklogInventory(ft.Column):
         def add_row(asin, title, tags, state, states, moved_from=None):
             """moved_from は、別のカテゴリで見つかった本の、今のカテゴリ"""
             cells = self.table.create_cells(
-                {"asin": asin, "title": title, "tags": tags, "state": ""}
-            )
-            cells[2].content = util.TextWithButton(
-                cells[2].content,
-                util.SmallButton(
-                    ft.Icons.SEARCH, "シリーズ検索", lambda _: self.search_series(asin)
-                ),
+                {
+                    "asin": asin,
+                    "title": title,
+                    "tags": tags,
+                    "state": "",
+                    "menu": self.menu.create(asin=asin, title=title),
+                }
             )
             cells[4].content = ft.Dropdown(
                 border_width=0,
@@ -55,6 +54,26 @@ class BooklogInventory(ft.Column):
             row = util.BookListRow(cells)
             row.data = moved_from
             self.table.rows.append(row)
+
+        def select_category(name):
+            """カテゴリの欄で name を選ぶ。選べたら True を返す
+
+            棚卸中の一覧を消さないよう、本の読み込みは「データ取得」を押すまで始めない。
+            """
+            category = next((c for c in self.categories if c["text"] == name), None)
+            if not category:
+                util.open_error_dialog(
+                    self.page, "「{}」はカテゴリの一覧にありません".format(name)
+                )
+                return False
+            self.dropdown.value = category["key"]
+            if category is not self.category:
+                message = "「{}」を選びました。「データ取得」を押すと読み込みます".format(name)
+                if self.category:
+                    message += "(今の「{}」の一覧は消えます)".format(self.category["text"])
+                show(message)
+            self.page.update()
+            return True
 
         def download():
             with util.OpenWaitDialog(self.page, "カテゴリ情報取得中…") as wait:
@@ -290,6 +309,7 @@ class BooklogInventory(ft.Column):
                 self.page.update()
             util.update_dropdown_location(self.dropdown, self.categories, self.page)
 
+        self.select_category = select_category
         self.text = ft.TextField(
             label="ISBN or ASIN", on_submit=lambda _: submit(), min_lines=1, max_lines=5
         )

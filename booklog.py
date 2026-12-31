@@ -8,6 +8,7 @@ from booklog_inventory import BooklogInventory
 from booklog_series import BooklogSeries
 from booklog_series_list import BooklogSeriesList
 from browser_window import BrowserSwitch, BrowserWindow
+from row_menu import RowMenu
 
 
 class Booklog(ft.Container):
@@ -27,26 +28,36 @@ class Booklog(ft.Container):
 
     def build(self):
         shelf = author.Shelf(self.driver, self.config["username"])
-        series = BooklogSeries(self.page, self.driver, shelf)
 
-        authors = BooklogAuthor(self.page, self.driver, shelf)
-
-        def open_tab(view):
-            tabs = self.content
-            tabs.selected_index = [tab.content for tab in tabs.tabs].index(view)
-            tabs.update()
-            # コードからタブを変えたときは、イベントが起きない
-            tabs.on_change(None)
+        def search_list(asin, title):
+            """シリーズ情報のタブを開いて、asin の本のシリーズに絞り込む"""
+            series_list.request_search(asin, title)
+            util.open_tab(self.content, series_list)
 
         def search_books(asins):
             """シリーズ検索のタブを開いて、asins のシリーズを検索する"""
-            open_tab(series)
+            util.open_tab(self.content, series)
             series.search_books(asins)
 
         def search_author(asin):
             """作者検索のタブを開いて、asin の本の作者を検索する"""
-            open_tab(authors)
+            util.open_tab(self.content, authors)
             authors.search_book(asin)
+
+        def open_inventory(category):
+            """棚卸のタブを開いて、カテゴリを選ぶ。読み込みは始めない"""
+            if inventory.select_category(category):
+                util.open_tab(self.content, inventory)
+
+        menu = RowMenu(
+            self.page, search_list, search_books, search_author, open_inventory
+        )
+        series_list = BooklogSeriesList(self.page, shelf, menu)
+        series = BooklogSeries(self.page, self.driver, shelf, menu)
+        authors = BooklogAuthor(self.page, self.driver, shelf, menu)
+        inventory = BooklogInventory(
+            self.page, self.driver, self.categories, shelf, menu
+        )
 
         self.content = ft.Tabs(
             animation_duration=200,
@@ -56,17 +67,12 @@ class Booklog(ft.Container):
                 ft.Tab(
                     text="書籍情報",
                     icon=ft.Icons.MENU_BOOK,
-                    content=BooklogExlibris(
-                        self.page,
-                        self.driver,
-                        lambda asin: search_books([asin]),
-                        search_author,
-                    ),
+                    content=BooklogExlibris(self.page, self.driver, menu),
                 ),
                 ft.Tab(
                     text="シリーズ情報",
                     icon=ft.Icons.FORMAT_LIST_NUMBERED,
-                    content=BooklogSeriesList(self.page, shelf, search_books),
+                    content=series_list,
                 ),
                 ft.Tab(
                     text="シリーズ検索",
@@ -81,18 +87,14 @@ class Booklog(ft.Container):
                 ft.Tab(
                     text="書棚変更",
                     icon=ft.Icons.LIBRARY_BOOKS,
-                    content=BooklogLocation(self.page, self.driver, self.categories),
+                    content=BooklogLocation(
+                        self.page, self.driver, self.categories, menu
+                    ),
                 ),
                 ft.Tab(
                     text="棚卸",
                     icon=ft.Icons.MOVE_DOWN,
-                    content=BooklogInventory(
-                        self.page,
-                        self.driver,
-                        self.categories,
-                        shelf,
-                        lambda asin: search_books([asin]),
-                    ),
+                    content=inventory,
                 ),
             ],
         )

@@ -5,11 +5,12 @@ import util
 
 
 class BooklogAuthor(ft.Column):
-    def __init__(self, page, driver, shelf):
+    def __init__(self, page, driver, shelf, menu):
         super().__init__()
         self.page = page
         self.driver = driver
         self.shelf = shelf
+        self.menu = menu
 
     def get_seed(self, asin, books):
         """作者を調べる本を返す。持っていない本はブクログの書籍情報から調べる"""
@@ -30,13 +31,20 @@ class BooklogAuthor(ft.Column):
 
     def build(self):
         self.table = util.BookTable(
-            self.page, ["number", "asin", "title", "author", "category"]
+            self.page, ["number", "asin", "title", "author", "category", "menu"]
         )
         self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
         def append(book):
+            names = "、".join(book["authors"])
+            menu = self.menu.create(
+                asin=book["asin"],
+                title=book["title"],
+                author=names,
+                categories=[book["category"]],
+            )
             self.table.rows.append(
-                self.table.create_row({**book, "author": "、".join(book["authors"])})
+                self.table.create_row({**book, "author": names, "menu": menu})
             )
 
         def submit(asin=None):
