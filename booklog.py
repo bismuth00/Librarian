@@ -29,6 +29,11 @@ class Booklog(ft.Container):
     def build(self):
         shelf = author.Shelf(self.driver, self.config["username"])
 
+        def search_info(asin):
+            """書籍情報のタブを開いて、asin の本を調べる"""
+            util.open_tab(self.content, info)
+            info.search_book(asin)
+
         def search_list(asin, title):
             """シリーズ情報のタブを開いて、asin の本のシリーズに絞り込む"""
             series_list.request_search(asin, title)
@@ -50,8 +55,14 @@ class Booklog(ft.Container):
                 util.open_tab(self.content, inventory)
 
         menu = RowMenu(
-            self.page, search_list, search_books, search_author, open_inventory
+            self.page,
+            search_info,
+            search_list,
+            search_books,
+            search_author,
+            open_inventory,
         )
+        info = BooklogExlibris(self.page, self.driver, menu)
         series_list = BooklogSeriesList(self.page, shelf, menu)
         series = BooklogSeries(self.page, self.driver, shelf, menu)
         authors = BooklogAuthor(self.page, self.driver, shelf, menu)
@@ -67,7 +78,7 @@ class Booklog(ft.Container):
                 ft.Tab(
                     text="書籍情報",
                     icon=ft.Icons.MENU_BOOK,
-                    content=BooklogExlibris(self.page, self.driver, menu),
+                    content=info,
                 ),
                 ft.Tab(
                     text="シリーズ情報",

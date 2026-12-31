@@ -18,9 +18,11 @@ class BooklogExlibris(ft.Column):
         )
 
         def lookup(asin):
-            if not re.match(r"^[0-9X]+$", asin):
+            # Kindle 版などの、ISBN ではない ASIN
+            is_kindle = re.match(r"^B[0-9A-Z]{9}$", asin)
+            if not is_kindle and not re.match(r"^[0-9X]+$", asin):
                 return None
-            if not util.verify_asin(asin):
+            if not is_kindle and not util.verify_asin(asin):
                 return {
                     "asin": asin,
                     "title": "不正な入力",
@@ -48,15 +50,21 @@ class BooklogExlibris(ft.Column):
             )
             self.table.rows.insert(0, self.table.create_row({**book, "menu": menu}))
 
-        def submit(control):
+        def search(text):
+            """text の本を調べて、検索履歴に加える"""
             with util.OpenWaitDialog(self.page, "書籍情報取得中…") as wait:
-                for result in util.process_text(lookup, control.value, wait):
+                for result in util.process_text(lookup, text, wait):
                     if not is_successful(result):
                         continue
                     add_row(result.unwrap())
-                control.value = ""
-                control.focus()
+                self.text.focus()
                 self.page.update()
+
+        def submit():
+            text = self.text.value
+            # 調べ終わったときに、結果と一緒に反映する
+            self.text.value = ""
+            search(text)
 
         def clear():
             self.table.rows.clear()
@@ -71,9 +79,10 @@ class BooklogExlibris(ft.Column):
             subprocess.run("clip", input=text, text=True)
             self.text.focus()
 
+        self.search_book = search
         self.text = ft.TextField(
             label="ISBN or ASIN",
-            on_submit=lambda e: submit(e.control),
+            on_submit=lambda _: submit(),
             min_lines=1,
             max_lines=5,
         )
