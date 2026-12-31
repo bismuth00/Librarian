@@ -781,8 +781,30 @@ def add_following(asin, books, status):
     return books, None
 
 
+def found_key(asin, owned):
+    """国会図書館サーチで見つけた巻を保存する名前。シリーズのどの本から検索しても同じになる"""
+    return "見つけた巻:" + min(owned or [asin])
+
+
+def load_found(asin, owned):
+    return series.load_cache().get(found_key(asin, owned), {"books": []})["books"]
+
+
+def save_found(asin, owned, books, found):
+    """found のうち、books にない国会図書館サーチの本を保存する"""
+    known = {b["asin"] for b in books}
+    # 本棚や手で加えた本には、出版社がない
+    added = [b for b in found if b["asin"] not in known and b["publisher"]]
+    if added:
+        saved = {b["asin"]: b for b in load_found(asin, owned) + added}
+        series.save_cache(found_key(asin, owned), list(saved.values()))
+
+
 def find_local_series(asin, status, add_owned, owned=()):
-    """PCのデータと本棚だけで、同じシリーズの本を探す。戻り値は(本のリスト, データで抜けている巻)
+    """PCのデータと本棚と保存した結果だけで、同じシリーズの本を探す
+
+    戻り値は(本のリスト, 抜けている巻)。前に complete_series で見つけた巻も入れるので、
+    画面では、その巻もブクログの書名と登録状況を調べてから表示できる。
 
     add_owned は、検索結果に本棚の同じシリーズの本を加えて返す関数。
     owned は、本棚にある同じシリーズの本の ASIN。
@@ -791,6 +813,9 @@ def find_local_series(asin, status, add_owned, owned=()):
         return [], []
     status("PCのデータでシリーズを検索中")
     books = find_local(asin, owned)
+    numbers = {b["number"] for b in books}
+    books += [b for b in load_found(asin, owned) if b["number"] not in numbers]
+    books.sort(key=lambda b: (b["number"] or 0, b["asin"]))
     if not books:
         return [], []
     missing = missing_volumes(books)
@@ -802,11 +827,13 @@ def complete_series(asin, books, missing, status, add_owned, owned=()):
 
     引数と戻り値は add_missing と同じ。
     """
-    books, note = add_missing(asin, books, missing, status, add_owned, owned)
+    found, note = add_missing(asin, books, missing, status, add_owned, owned)
     # 国会図書館サーチに断られた直後は、続けて問い合わせない
     if note and "調べられませんでした" in note:
         status = None
-    return replace_special(asin, books, status, owned), note
+    found = replace_special(asin, found, status, owned)
+    save_found(asin, owned, books, found)
+    return found, note
 
 
 def add_missing(asin, books, missing, status, add_owned, owned=()):
