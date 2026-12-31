@@ -36,6 +36,9 @@ MAX_VOLUME_SEARCHES = 5
 MAX_VOLUME_JUMP = 50
 # 公開データのシリーズの番号がこれより大きければ、あとから出たシリーズとみなす
 MIN_SERIES_GAP = 1000
+# 特装版は、レーベルか題名で見分ける。「さいとうたかをプレミアム」のような廉価版は含めない
+SPECIAL_LABEL = re.compile(r"プレミアムkc|premiumkc|特装版|限定版")
+SPECIAL_TITLE = re.compile(r"特装版|限定版|特別版|豪華版|同梱|付き?版")
 UPDATE_LOCK = threading.Lock()
 COLUMNS = [
     "asin",
@@ -303,16 +306,27 @@ def unify_editions(books):
     return books
 
 
+def is_special(book):
+    """グッズの付いた特装版などかどうかを返す"""
+    # unify_editions でそろえる前のレーベルで調べる
+    label = book.get("printed") or book["label"]
+    return bool(SPECIAL_LABEL.search(label) or SPECIAL_TITLE.search(book["title"]))
+
+
 def drop_variants(seed, books):
     """同じ巻に通常版と限定版などがあるときは、検索した本と同じか、一番多いレーベルの本を残す"""
     counts = Counter(b["printed"] for b in books)
 
     def rank(book):
-        return book["printed"] == seed["printed"], counts[book["printed"]]
+        return (
+            not is_special(book),
+            book["printed"] == seed["printed"],
+            counts[book["printed"]],
+        )
 
     best = {}
     for book in books:
-        best[book["number"]] = max(best.get(book["number"], (False, 0)), rank(book))
+        best[book["number"]] = max(best.get(book["number"], rank(book)), rank(book))
     books = [b for b in books if b is seed or rank(b) == best[b["number"]]]
     # レーベルも同じなら、ISBN の番号帯がシリーズに多い本を残す。特装版は違うことが多い
     ranges = Counter(b["asin"][:5] for b in books)
@@ -572,7 +586,11 @@ def choose_volume(seed, books, found):
     ranges = Counter(b["asin"][:5] for b in books)
     return max(
         matched,
-        key=lambda b: (ranges[b["asin"][:5]], b["label"] == seed["label"]),
+        key=lambda b: (
+            not is_special(b),
+            ranges[b["asin"][:5]],
+            b["label"] == seed["label"],
+        ),
         default=None,
     )
 
@@ -712,6 +730,45 @@ def search_missing(asin, books, status):
     return added, False
 
 
+def replace_special(asin, books, status, owned=()):
+    """データに特装版しかない巻を、国会図書館サーチで見つかった通常版に替える
+
+    status が None なら、保存してある検索結果だけを使い、問い合わせない。
+    検索した本と、本棚にある本(owned)は替えない。
+    """
+    seed = next((b for b in books if b["asin"] == asin), None)
+    if not seed:
+        return books
+    title = series.split_title(seed["title"])[0][0]
+    keep = {asin, *owned}
+    replaced = {}
+    searches = 0
+    # 問い合わせる回数を抑えるため、新しい巻から順に調べ、残りは次の検索で調べる
+    for book in reversed(books):
+        if book["asin"] in keep or not has_digit(book) or not is_special(book):
+            continue
+        number = int(book["number"])
+        if number != book["number"]:
+            continue
+        if not series.is_volume_saved(title, number):
+            if not status or searches >= MAX_VOLUME_SEARCHES:
+                continue
+            searches += 1
+            status("国会図書館サーチで{}巻の通常版を検索中".format(number))
+        try:
+            found = series.search_volume(title, number)
+        except Exception as e:
+            # 特装版のまま表示できるので、続けて問い合わせずにやめる
+            print("{}巻の通常版を検索できませんでした:".format(number), type(e).__name__, e)
+            break
+        other = choose_volume(
+            seed, books, [b for b in found if b["asin"] and not is_special(b)]
+        )
+        if other:
+            replaced[book["asin"]] = other
+    return [replaced.get(b["asin"], b) for b in books]
+
+
 def add_following(asin, books, status):
     """抜けのないシリーズに、データにまだない続きの巻を加える。戻り値は find_series と同じ"""
     added, failed = search_following(asin, books, status)
@@ -736,10 +793,23 @@ def find_local_series(asin, status, add_owned, owned=()):
     books = find_local(asin, owned)
     if not books:
         return [], []
-    return add_owned(books), missing_volumes(books)
+    missing = missing_volumes(books)
+    return replace_special(asin, add_owned(books), None, owned), missing
 
 
 def complete_series(asin, books, missing, status, add_owned, owned=()):
+    """find_local_series の結果に、足りない巻と、特装版しかない巻の通常版を加える
+
+    引数と戻り値は add_missing と同じ。
+    """
+    books, note = add_missing(asin, books, missing, status, add_owned, owned)
+    # 国会図書館サーチに断られた直後は、続けて問い合わせない
+    if note and "調べられませんでした" in note:
+        status = None
+    return replace_special(asin, books, status, owned), note
+
+
+def add_missing(asin, books, missing, status, add_owned, owned=()):
     """find_local_series の結果に、足りない巻を国会図書館サーチで調べて加える
 
     時間がかかるので、画面では裏で呼ぶ。戻り値は(本のリスト, 注意の文か None)。

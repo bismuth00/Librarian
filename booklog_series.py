@@ -290,6 +290,10 @@ class BooklogSeries(ft.Column):
                     b["asin"]: owned.get(b["asin"], unregistered) for b in found
                 } | registered
 
+                replaced = sum(
+                    manga_db.is_special(b) and b not in found for b in shown
+                )
+
                 def finish():
                     before = len(self.table.rows)
                     show(found, latest, shelf)
@@ -301,7 +305,11 @@ class BooklogSeries(ft.Column):
                     messages = ["検索が終わりました。"]
                     if added > 0:
                         messages.append("新しく{}冊が見つかりました。".format(added))
-                    elif not note:
+                    if replaced > 0:
+                        messages.append(
+                            "特装版だった{}冊を通常版に替えました。".format(replaced)
+                        )
+                    if not added and not replaced and not note:
                         messages.append("追加で見つかった巻はありません。")
                     if note:
                         messages.append(note)
