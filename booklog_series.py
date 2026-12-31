@@ -4,6 +4,7 @@ import flet as ft
 import manga_db
 import manga_status
 import series
+import series_edit_dialog
 import series_edits
 import shelf_series
 import util
@@ -29,9 +30,12 @@ class BooklogSeries(ft.Column):
         # 画面に結果を出すたびに増やす。裏の検索が、別の検索の結果を上書きしないため
         self.shown = 0
         self.lock = threading.Lock()
-        # 状態を表示しているシリーズの本と、調べた結果
+        # 状態を表示しているシリーズの本と、調べた状態
         self.members = []
         self.entry = None
+        # 状態を変えるダイアログに出す、題名と、巻数(volumes.find の結果)
+        self.title = ""
+        self.found = None, False
 
     def find_owned(self, books, categories, shelf):
         """未登録の本のうち、同じ巻の別の版が本棚にあるものを {ASIN: 本棚の本} で返す"""
@@ -44,7 +48,7 @@ class BooklogSeries(ft.Column):
         return shelf_series.find_other_editions(books, shelf)
 
     def on_open(self):
-        """タブを開いたときに呼ばれる。「シリーズ情報」で変えた状態を反映する"""
+        """タブを開いたときと、状態を変えたときに呼ばれる。変えた状態を反映する"""
         with self.lock:
             self.show_status(self.entry)
             self.page.update()
@@ -65,22 +69,40 @@ class BooklogSeries(ft.Column):
             visible=False,
         )
         # シリーズが完結しているかどうかと、その出典
-        self.status = ft.Text(theme_style=ft.TextThemeStyle.TITLE_MEDIUM, visible=False)
+        self.status = ft.Text(theme_style=ft.TextThemeStyle.TITLE_MEDIUM)
+        self.pencil = series_edit_dialog.EditButton(lambda _: edit_status())
+        self.status_box = ft.Row(
+            [self.status, self.pencil], spacing=4, tight=True, visible=False
+        )
         self.source = util.SourceLink(
             manga_status.SOURCE_NOTE, manga_status.SOURCE_URL
         )
 
         def show_status(entry):
-            """完結しているかどうかを表示する。entry は manga_status の結果。None なら隠す"""
+            """完結しているかどうかを表示する。entry は manga_status の結果。なければ None"""
             self.entry = entry
+            edit = series_edits.find(self.members)
+            shown = series_edits.apply_status(entry, edit)
+            self.status.value = "状態: " + (shown["status"] if shown else "未確認")
+            self.pencil.mark(edit)
+            self.status_box.visible = bool(self.members)
             self.source.visible = entry is not None
-            entry = series_edits.apply_status(entry, series_edits.find(self.members))
-            self.status.visible = entry is not None
-            if entry is None:
-                return
-            self.status.value = "状態: " + entry["status"]
-            # 作品が見つかっていれば、その作品のページを開く
-            self.source.url = entry["url"] or manga_status.SOURCE_URL
+            if entry:
+                # 作品が見つかっていれば、その作品のページを開く
+                self.source.url = entry["url"] or manga_status.SOURCE_URL
+
+        def edit_status():
+            """状態と既刊の巻数を、手動で変えるダイアログを開く"""
+            count, edition = self.found
+            count = max(count or 0, volumes.find_saved(self.members, volumes.load_cache()))
+            series_edit_dialog.open_dialog(
+                self.page,
+                self.title,
+                self.members,
+                self.entry["status"] if self.entry else "",
+                volumes.describe(count, edition, self.entry)[1],
+                self.on_open,
+            )
 
         def check_status(number, asins, titles, creators):
             """完結しているかどうかを裏で調べて表示する。number は表示した結果の番号"""
@@ -307,6 +329,14 @@ class BooklogSeries(ft.Column):
                         registered |= util.get_registered_books(
                             self.driver, asins[i : i + CHUNK]
                         )
+                    group = shelf_series.find_group(asin, books, groups)
+                    if group:
+                        # 「シリーズ情報」と同じ題名と巻数にする
+                        title = shelf_series.choose_title([e["name"] for e in group])
+                        counted = volumes.find(group, shelf_asins)
+                    else:
+                        title = books[0]["title"]
+                        counted = volumes.count(books, []), False
                     with self.lock:
                         self.shown += 1
                         number = self.shown
@@ -315,8 +345,8 @@ class BooklogSeries(ft.Column):
                         show_banner(note or "", ft.Icons.INFO_OUTLINE)
                         # 前に調べた結果があれば、古くても先に表示しておく
                         self.members = members = same_series + asins
+                        self.title, self.found = title, counted
                         show_status(manga_status.find_saved(members))
-                    group = shelf_series.find_group(asin, books, groups)
                     check = (
                         number,
                         members,
@@ -415,7 +445,12 @@ class BooklogSeries(ft.Column):
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 self.text,
                 ft.Divider(),
-                ft.Row([self.summary, self.status], spacing=16, wrap=True),
+                ft.Row(
+                    [self.summary, self.status_box],
+                    spacing=16,
+                    wrap=True,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
                 self.banner,
                 scroller,
                 self.source,
