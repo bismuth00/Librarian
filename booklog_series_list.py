@@ -90,16 +90,25 @@ class BooklogSeriesList(ft.Column):
         def status_of(row):
             return row.cells[4].content.controls[0].value or STATUS_NONE
 
-        def create_options():
-            """状態で絞り込む欄の選択肢を、シリーズの数を付けて作る"""
+        def update_options():
+            """状態で絞り込む欄の選択肢に付けた、シリーズの数を更新する"""
             counts = Counter(status_of(row) for row in self.table.rows)
             options = [(STATUS_ALL, "すべて", len(self.table.rows))]
             options += [(s, s, counts[s]) for s in manga_status.ALL_STATUSES]
             options.append((STATUS_NONE, "未確認", counts[STATUS_NONE]))
-            return [
-                ft.DropdownOption(key=key, text="{} ({})".format(text, count))
-                for key, text, count in options
-            ]
+            texts = {key: "{} ({})".format(text, count) for key, text, count in options}
+            if texts == self.status.data:
+                return
+            # 選択肢だけを変えても、選んである項目の表示は古いままなので、欄ごと作り直す
+            self.status = ft.Dropdown(
+                label="状態",
+                value=self.status.value,
+                options=[ft.DropdownOption(key=k, text=t) for k, t in texts.items()],
+                on_change=on_change,
+                expand=True,
+                data=texts,
+            )
+            self.status_box.controls = [self.status]
 
         def update_statuses():
             """シリーズ検索のときに保存した、完結しているかどうかと巻数を一覧に反映する"""
@@ -119,7 +128,7 @@ class BooklogSeriesList(ft.Column):
                     link.visible = bool(link.data)
                     # 状態を 1 つでも表示しているときは、出典を示す
                     self.source.visible = self.source.visible or bool(entry)
-                self.status.options = create_options()
+                update_options()
                 self.page.update()
 
         def refresh():
@@ -248,20 +257,16 @@ class BooklogSeriesList(ft.Column):
             on_change=on_change,
             on_submit=lambda _: show(False),
         )
-        self.status = ft.Dropdown(
-            label="状態",
-            value=STATUS_ALL,
-            options=create_options(),
-            on_change=on_change,
-            expand=True,
-        )
+        self.status = ft.Dropdown(value=STATUS_ALL)
+        self.status_box = ft.Row(col=2)
+        update_options()
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 ft.ResponsiveRow(
                     [
                         ft.Column(col=8, controls=[self.text]),
-                        ft.Row(col=2, controls=[self.status]),
+                        self.status_box,
                         ft.FilledButton(
                             "更新",
                             col=2,
