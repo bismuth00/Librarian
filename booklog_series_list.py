@@ -3,6 +3,7 @@ import threading
 
 import flet as ft
 import manga_db
+import manga_status
 import series
 import shelf_series
 import util
@@ -23,12 +24,16 @@ class BooklogSeriesList(ft.Column):
         """タブを開いたときに呼ばれる。まだ読み込んでいなければ、一覧を表示する"""
         if self.series is None:
             self.show(False)
+        else:
+            self.update_statuses()
 
     def build(self):
         self.table = util.BookList(
-            self.page, ["number", "title", "count", "categories"]
+            self.page, ["number", "title", "count", "state", "categories"]
         )
         self.table.labels[1].value = "シリーズ名"
+        self.table.labels[3].value = "状態 ({})".format(manga_status.SOURCE)
+        self.table.labels[3].tooltip = "シリーズ検索をしたシリーズだけに表示します"
         self.scroll_position = util.ScrollPosition(self.table.view)
         self.summary = ft.Text("シリーズ一覧", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
@@ -41,6 +46,7 @@ class BooklogSeriesList(ft.Column):
                 {
                     "title": item["title"],
                     "count": str(item["count"]),
+                    "state": "",
                     # 2 行に収まらない分は、ツールチップで見せる
                     "categories": "\n".join(names[:2]) + (" …" if names[2:] else ""),
                 }
@@ -54,7 +60,32 @@ class BooklogSeriesList(ft.Column):
                     lambda _: self.search_books(item["asins"]),
                 ),
             )
+            # 完結しているかどうか。押すと、出典のページを開く
+            cells[3].content = ft.Row(
+                [
+                    ft.Text(),
+                    util.SmallButton(
+                        ft.Icons.OPEN_IN_NEW,
+                        manga_status.SOURCE + "で見る",
+                        lambda e: self.page.launch_url(e.control.data),
+                    ),
+                ],
+                spacing=4,
+                width=cells[3].content.width,
+            )
             return util.BookListRow(cells)
+
+        def update_statuses():
+            """シリーズ検索のときに保存した、完結しているかどうかの結果を一覧に反映する"""
+            cache = manga_status.load_cache()
+            with self.lock:
+                for item, row in zip(self.series, self.table.rows):
+                    entry = manga_status.find_saved(item["asins"], cache)
+                    text, link = row.cells[3].content.controls
+                    text.value = entry["status"] if entry else ""
+                    link.data = entry["url"] if entry else ""
+                    link.visible = bool(link.data)
+                self.page.update()
 
         def search(asin, name):
             """シリーズ名の一部か、シリーズに含まれる本で絞り込む"""
@@ -130,6 +161,7 @@ class BooklogSeriesList(ft.Column):
                             self.keys = [shelf_series.search_key(s["title"]) for s in found]
                             self.table.rows[:] = rows
                             self.applied = None
+                    update_statuses()
                     with self.lock:
                         error = apply()
                     if not reload:
@@ -148,6 +180,7 @@ class BooklogSeriesList(ft.Column):
                         util.open_error_dialog(self.page, error)
 
         self.show = show
+        self.update_statuses = update_statuses
         self.text = ft.TextField(
             label="シリーズ名 or ISBN or ASIN",
             on_change=on_change,

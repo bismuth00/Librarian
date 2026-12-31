@@ -1,0 +1,213 @@
+"""MangaUpdates を使って、漫画が完結しているかどうかを調べる
+
+利用条件: https://api.mangaupdates.com/ 。アプリ名と連絡方法を User-Agent に入れる、
+結果を保存して使い回す、間隔を空けて問い合わせる、表示するときに出典を示す、の 4 つを守る。
+"""
+
+import json
+import re
+import threading
+import time
+import unicodedata
+
+import author
+import requests
+import series
+
+API_URL = "https://api.mangaupdates.com/v1"
+HEADERS = {"User-Agent": "Librarian/1.0 (+https://github.com/bismuth00/Librarian)"}
+SOURCE = "MangaUpdates"
+CACHE_FILE = "status_cache.json"
+DAY = 24 * 60 * 60
+
+COMPLETE = "完結"
+ONGOING = "連載中"
+HIATUS = "休載"
+CANCELLED = "打ち切り"
+UNKNOWN = "不明"
+# 保存した結果を使い回す秒数。完結した作品は、めったに変わらない
+CACHE_SECONDS = {COMPLETE: 180 * DAY, CANCELLED: 180 * DAY}
+DEFAULT_CACHE_SECONDS = 30 * DAY
+
+# 問い合わせの間隔の秒数
+INTERVAL = 1
+# 混雑しているときに、待つ秒数の上限。これより長く待つように言われたら、今回はあきらめる
+MAX_WAIT = 60
+# 詳しく調べる候補の数の上限
+MAX_CANDIDATES = 3
+
+# 「完全版」のような版の名前。MangaUpdates は、版が違っても 1 つの作品として登録している
+EDITION = re.compile(
+    r"[\s(（【〔\[「～~-]*(?:完全|新装|新装再編|文庫|愛蔵|豪華|新|ワイド|デラックス|カラー|復刻)版"
+    r"[\s)）】〕\]」～~-]*$"
+)
+# 状態の欄のうち、文庫版などの別の版について書かれた行
+EDITION_LINE = re.compile(r"\w+ban\b|edition|omnibus|re-?release", re.IGNORECASE)
+# 欄の中に続いているものがあれば、終わったものより優先する
+STATUSES = [
+    (r"ongoing", ONGOING),
+    (r"hiatus", HIATUS),
+    (r"cancel|discontinued|dropped|axed", CANCELLED),
+    (r"complete", COMPLETE),
+]
+
+# 問い合わせを 1 つずつにするためのロックと、ファイルを書き換えるためのロック
+request_lock = threading.Lock()
+cache_lock = threading.Lock()
+next_request = 0
+
+
+def request(method, path, **params):
+    """間隔を空けて問い合わせる。混雑しているときは、指定された秒数だけ待って 1 回だけやり直す"""
+    global next_request
+    for retry in (True, False):
+        wait = next_request - time.time()
+        if wait > MAX_WAIT:
+            raise RuntimeError(SOURCE + "が混み合っています")
+        time.sleep(max(wait, 0))
+        response = requests.request(
+            method, API_URL + path, headers=HEADERS, timeout=30, **params
+        )
+        next_request = time.time() + INTERVAL
+        if response.status_code not in (429, 503):
+            break
+        after = response.headers.get("Retry-After", "")
+        next_request = time.time() + (int(after) if after.isdecimal() else 10)
+        if not retry:
+            raise RuntimeError(SOURCE + "が混み合っています")
+    response.raise_for_status()
+    return response.json()
+
+
+def strip_edition(title):
+    title = unicodedata.normalize("NFKC", title).strip()
+    return EDITION.sub("", title) or title
+
+
+def title_key(title):
+    return series.normalize(strip_edition(title))
+
+
+def parse_status(text):
+    """「8 Volumes (Complete)」のような欄を、画面に表示する状態にする"""
+    lines = [line for line in (text or "").splitlines() if line.strip()]
+    lines = [line for line in lines if not EDITION_LINE.search(line)] or lines
+    for pattern, status in STATUSES:
+        if any(re.search(pattern, line, re.IGNORECASE) for line in lines):
+            return status
+    return UNKNOWN
+
+
+def is_same_title(result, keys):
+    """検索結果の題名が同じかどうかを返す。同じ題名の作品には「題名 (作者)」と付いている"""
+    titles = [result.get("hit_title") or "", result["record"].get("title") or ""]
+    titles += [re.sub(r"\s*\([^()]*\)$", "", t) for t in titles]
+    return bool(keys & {title_key(t) for t in titles if t})
+
+
+def check_author(details, creators):
+    """作者が同じなら True、違えば False を返す。日本語の名前が登録されていなければ None を返す"""
+    unknown = not creators
+    for author_id in {a["author_id"] for a in details["authors"] if a.get("author_id")}:
+        data = request("GET", "/authors/{}".format(author_id))
+        names = [data.get("actualname"), *(n["name"] for n in data.get("associated") or [])]
+        # 片仮名だけの読みがなは、漢字の名前と比べられない
+        names = [n for n in names if n and re.search(r"[^\x00-\x7f]", n)]
+        if creators & {author.author_key(n) for n in names}:
+            return True
+        unknown = unknown or not any(re.search(r"[一-龥ぁ-ゖ]", n) for n in names)
+    return None if unknown or not details["authors"] else False
+
+
+def search(titles, creators):
+    """題名と作者が同じ作品を探し、状態を返す。見つからなければ UNKNOWN にする"""
+    creators = {author.author_key(c) for c in creators}
+    keys = {title_key(t) for t in titles} - {""}
+    asked = set()
+    uncertain = {}
+    for title in titles:
+        key = title_key(title)
+        if not key or key in asked:
+            continue
+        asked.add(key)
+        found = request(
+            "POST",
+            "/series/search",
+            json={"search": strip_edition(title), "perpage": 10},
+        )
+        for result in [
+            r
+            for r in found["results"]
+            if is_same_title(r, keys)
+            and r["record"].get("type") not in ("Doujinshi", "Novel", "Artbook")
+        ][:MAX_CANDIDATES]:
+            series_id = result["record"]["series_id"]
+            if series_id in uncertain:
+                continue
+            details = request("GET", "/series/{}".format(series_id))
+            same = check_author(details, creators)
+            if same is False:
+                continue
+            entry = {
+                "status": parse_status(details.get("status")),
+                "title": details.get("title") or "",
+                "url": details.get("url") or "",
+            }
+            if same:
+                return entry
+            uncertain[series_id] = entry
+    # 作者を確かめられなくても、同じ題名の作品がほかになければ、その作品とみなす
+    if len(uncertain) == 1:
+        return next(iter(uncertain.values()))
+    return {"status": UNKNOWN, "title": "", "url": ""}
+
+
+def load_cache():
+    try:
+        with open(CACHE_FILE, "r", encoding="utf-8") as f:
+            cache = json.load(f)
+        return [e for e in cache if e["asins"] and e["status"] and e["time"]]
+    except (OSError, ValueError, TypeError, KeyError):
+        return []
+
+
+def save_cache(asins, entry):
+    """asins のシリーズの状態を保存する。同じ本の入っている古い結果は置き換える"""
+    with cache_lock:
+        cache = [e for e in load_cache() if not set(e["asins"]) & set(asins)]
+        cache.append({**entry, "asins": sorted(set(asins)), "time": time.time()})
+        try:
+            with open(CACHE_FILE, "w", encoding="utf-8") as f:
+                json.dump(cache, f, ensure_ascii=False)
+        except OSError as e:
+            print("完結の情報を保存できませんでした:", e)
+
+
+def find_saved(asins, cache=None):
+    """保存した結果を返す。古くても返す。なければ None を返す"""
+    asins = set(asins)
+    cache = load_cache() if cache is None else cache
+    return next((e for e in cache if asins & set(e["asins"])), None)
+
+
+def is_fresh(entry):
+    seconds = CACHE_SECONDS.get(entry["status"], DEFAULT_CACHE_SECONDS)
+    return time.time() - entry["time"] < seconds
+
+
+def find_status(asins, titles, creators):
+    """asins のシリーズの状態を返す。保存した結果が新しければ、問い合わせずに返す
+
+    調べられなかったときは、保存した古い結果を返す。それもなければ None を返す。
+    """
+    with request_lock:
+        saved = find_saved(asins)
+        if saved and is_fresh(saved):
+            return saved
+        try:
+            entry = search(titles, creators)
+        except (requests.RequestException, RuntimeError, ValueError, KeyError, TypeError) as e:
+            print("完結の情報を調べられませんでした:", type(e).__name__, e)
+            return saved
+        save_cache(asins, entry)
+        return entry

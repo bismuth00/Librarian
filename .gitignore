@@ -8,6 +8,7 @@ cookies.json
 資料.json
 books.json.*
 series_cache.json
+status_cache.json
 shelf_cache.json
 shelf_cache.json.tmp
 manga.db

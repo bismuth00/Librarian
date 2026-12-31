@@ -397,3 +397,17 @@ def find_other_editions(books, shelf):
                 if is_same_volume(book, owned):
                     result[book["asin"]] = owned
     return result
+
+
+def describe_series(books, group):
+    """シリーズの題名のリストと、作者の集まりを返す。題名は、本棚の書名のものを先にする
+
+    books は series の検索結果の形の本、group は group_shelf の 1 つのまとまり(なければ空)。
+    """
+    titles = [choose_title([e["name"] for e in group])] if group else []
+    names = Counter(t for b in books for t in series.split_title(b["title"])[0])
+    # 別名が多いと問い合わせが増えるので、よく使われているものだけにする
+    titles += [t for t, _ in names.most_common(2)]
+    creators = {c for b in books for c in series.creator_names(b)}
+    creators |= {a for e in group for a in e["book"]["authors"]}
+    return titles, {c for c in creators if c}

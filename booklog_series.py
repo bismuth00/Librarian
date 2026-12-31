@@ -2,6 +2,7 @@ import threading
 
 import flet as ft
 import manga_db
+import manga_status
 import series
 import shelf_series
 import util
@@ -51,6 +52,34 @@ class BooklogSeries(ft.Column):
             border_radius=8,
             visible=False,
         )
+        # シリーズが完結しているかどうか。押すと、出典のページを開く
+        self.status = ft.TextButton(visible=False)
+
+        def show_status(entry):
+            """完結しているかどうかを表示する。entry は manga_status の結果。None なら隠す"""
+            self.status.visible = entry is not None
+            if entry is None:
+                return
+            url = entry["url"]
+            if url:
+                text = "{} (出典: {})".format(entry["status"], manga_status.SOURCE)
+            else:
+                text = "完結しているかどうかは不明 ({}で見つかりません)".format(
+                    manga_status.SOURCE
+                )
+            self.status.text = text
+            self.status.icon = ft.Icons.OPEN_IN_NEW if url else None
+            self.status.tooltip = entry["title"] or None
+            self.status.disabled = not url
+            self.status.on_click = lambda _: self.page.launch_url(url)
+
+        def check_status(number, asins, titles, creators):
+            """完結しているかどうかを裏で調べて表示する。number は表示した結果の番号"""
+            entry = manga_status.find_status(asins, titles, creators)
+            with self.lock:
+                if self.shown == number:
+                    show_status(entry)
+                    self.page.update()
 
         def show_banner(message, icon=None):
             """帯に message を表示する。空なら帯を隠す。icon を渡さなければ検索中とみなす"""
@@ -200,6 +229,7 @@ class BooklogSeries(ft.Column):
             """
             error = None
             job = None
+            check = None
             with util.OpenWaitDialog(self.page, "シリーズ検索中…") as wait:
                 try:
                     if asins:
@@ -263,6 +293,15 @@ class BooklogSeries(ft.Column):
                         show(books, registered, shelf)
                         self.scroll_position.reset()
                         show_banner(note or "", ft.Icons.INFO_OUTLINE)
+                        # 前に調べた結果があれば、古くても先に表示しておく
+                        members = same_series + asins
+                        show_status(manga_status.find_saved(members))
+                    group = shelf_series.find_group(asin, books, groups)
+                    check = (
+                        number,
+                        members,
+                        *shelf_series.describe_series(books, group),
+                    )
                     if background:
                         job = (
                             number,
@@ -288,6 +327,8 @@ class BooklogSeries(ft.Column):
                     self.page.update()
                     if error:
                         util.open_error_dialog(self.page, error)
+            if check:
+                threading.Thread(target=check_status, args=check, daemon=True).start()
             if job:
                 # 国会図書館サーチは返事に時間がかかるので、待たずに結果を見せる
                 threading.Thread(target=complete, args=job, daemon=True).start()
@@ -352,7 +393,7 @@ class BooklogSeries(ft.Column):
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 self.text,
                 ft.Divider(),
-                self.summary,
+                ft.Row([self.summary, self.status], spacing=16, wrap=True),
                 self.banner,
                 scroller,
             ]
