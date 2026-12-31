@@ -41,10 +41,11 @@ class RowMenu:
         setattr(menu, name, None)
         return menu
 
-    def create(self, asin="", title="", author="", categories=(), asins=None):
+    def create(self, asin="", title="", author="", categories=(), asins=None, edit=None):
         """行にある項目だけを渡すと、その分のメニューを返す。項目がなければ空の部品を返す
 
         asins は、ASIN の列がない行で検索に使う本。
+        edit は、シリーズの状態と既刊を変えるダイアログを開く関数。
         """
         author = author.strip()
         asins = asins or ([asin] if asin else [])
@@ -94,6 +95,8 @@ class RowMenu:
                     if category not in NOT_CATEGORIES
                 ]
             )
+        if edit:
+            groups.append([item(ft.Icons.EDIT, "状態と既刊を変える", edit)])
         texts = [("ASIN", asin), ("書名", title), ("作者名", author)]
         for icon, label, action in (
             (ft.Icons.OPEN_IN_BROWSER, "{}をブラウザで検索", self.search_web),

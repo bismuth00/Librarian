@@ -69,11 +69,7 @@ class BooklogSeries(ft.Column):
             visible=False,
         )
         # シリーズが完結しているかどうかと、その出典
-        self.status = ft.Text(theme_style=ft.TextThemeStyle.TITLE_MEDIUM)
-        self.pencil = series_edit_dialog.EditButton(lambda _: edit_status())
-        self.status_box = ft.Row(
-            [self.status, self.pencil], spacing=4, tight=True, visible=False
-        )
+        self.status = ft.Text(theme_style=ft.TextThemeStyle.TITLE_MEDIUM, visible=False)
         self.source = util.SourceLink(
             manga_status.SOURCE_NOTE, manga_status.SOURCE_URL
         )
@@ -84,8 +80,8 @@ class BooklogSeries(ft.Column):
             edit = series_edits.find(self.members)
             shown = series_edits.apply_status(entry, edit)
             self.status.value = "状態: " + (shown["status"] if shown else "未確認")
-            self.pencil.mark(edit)
-            self.status_box.visible = bool(self.members)
+            self.status.tooltip = "手動で変更しています" if edit else None
+            self.status.visible = bool(self.members)
             self.source.visible = entry is not None
             if entry:
                 # 作品が見つかっていれば、その作品のページを開く
@@ -129,7 +125,10 @@ class BooklogSeries(ft.Column):
 
         def append(book, category):
             menu = self.menu.create(
-                asin=book["asin"], title=book["title"], categories=[category]
+                asin=book["asin"],
+                title=book["title"],
+                categories=[category],
+                edit=edit_status,
             )
             row = self.table.create_row({**book, "category": category, "menu": menu})
             if category == UNREGISTERED:
@@ -445,12 +444,7 @@ class BooklogSeries(ft.Column):
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 self.text,
                 ft.Divider(),
-                ft.Row(
-                    [self.summary, self.status_box],
-                    spacing=16,
-                    wrap=True,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                ),
+                ft.Row([self.summary, self.status], spacing=16, wrap=True),
                 self.banner,
                 scroller,
                 self.source,
