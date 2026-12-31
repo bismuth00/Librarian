@@ -431,6 +431,11 @@ class BookColumns:
         "volume": "巻",
         "count": "所持数",
         "categories": "カテゴリ",
+        "tags": "タグ",
+        "state": "状態",
+        "class_id": "管理番号",
+        "inventory": "前回の棚卸",
+        "checked": "確認済み",
     }
     # 中身の長さがおおよそ決まっている列の幅
     WIDTHS = {
@@ -440,6 +445,11 @@ class BookColumns:
         "category": 120,
         "count": 48,
         "categories": 168,
+        "tags": 120,
+        "state": 152,
+        "class_id": 88,
+        "inventory": 160,
+        "checked": 64,
     }
     SPACING = 28
     MARGIN = 16
@@ -562,6 +572,10 @@ class BookList(BookColumns, ft.Column):
             spacing=0,
             expand=True,
         )
+
+    def show_all(self):
+        """rows のすべての行を表示する。rows を変えたあとに呼ぶ"""
+        self.show_rows([True] * len(self.rows))
 
     def show_rows(self, matches):
         """rows のうち、matches の同じ位置が True の行だけを、番号を付け直して表示する"""

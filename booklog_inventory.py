@@ -21,15 +21,10 @@ class BooklogInventory(ft.Column):
         self.category = None  # 棚卸中のカテゴリ。データ取得のあとに選び直しても変わらない
 
     def build(self):
-        self.table = ft.DataTable(
-            columns=[
-                ft.DataColumn(ft.Text("")),
-                ft.DataColumn(ft.Text("ASIN")),
-                ft.DataColumn(ft.Text("書名")),
-                ft.DataColumn(ft.Text("タグ")),
-                ft.DataColumn(ft.Text("状態")),
-            ],
+        self.table = util.BookList(
+            self.page, ["number", "asin", "title", "tags", "state"]
         )
+        self.scroll_position = util.ScrollPosition(self.table.view)
 
         def show(message, error=False):
             self.message.value = message
@@ -37,27 +32,21 @@ class BooklogInventory(ft.Column):
 
         def add_row(asin, title, tags, state, states, moved_from=None):
             """moved_from は、別のカテゴリで見つかった本の、今のカテゴリ"""
-            self.table.rows.append(
-                ft.DataRow(
-                    data=moved_from,
-                    cells=[
-                        ft.DataCell(ft.Text(len(self.table.rows) + 1, selectable=True)),
-                        ft.DataCell(util.CopyableText(asin)),
-                        ft.DataCell(ft.Text(title, selectable=True)),
-                        ft.DataCell(ft.Text(tags, selectable=True)),
-                        ft.DataCell(
-                            ft.Dropdown(
-                                border_width=0,
-                                options=[
-                                    ft.DropdownOption(key=key, text=value)
-                                    for key, value in states.items()
-                                ],
-                                value=state,
-                            )
-                        ),
-                    ],
-                )
+            cells = self.table.create_cells(
+                {"asin": asin, "title": title, "tags": tags, "state": ""}
             )
+            cells[4].content = ft.Dropdown(
+                border_width=0,
+                width=self.table.widths["state"],
+                options=[
+                    ft.DropdownOption(key=key, text=value)
+                    for key, value in states.items()
+                ],
+                value=state,
+            )
+            row = util.BookListRow(cells)
+            row.data = moved_from
+            self.table.rows.append(row)
 
         def download():
             with util.OpenWaitDialog(self.page, "カテゴリ情報取得中…") as wait:
@@ -94,6 +83,8 @@ class BooklogInventory(ft.Column):
                         util.STATE_UNKNOWN_KEY,
                         util.STATE_DICT,
                     )
+                self.table.show_all()
+                self.scroll_position.reset()
                 self.text.focus()
                 self.page.update()
 
@@ -124,6 +115,7 @@ class BooklogInventory(ft.Column):
                 add_row(
                     asin, book["title"], tags, util.STATE_CHECKED_KEY, util.STATE_DICT
                 )
+                self.table.show_all()
                 show("一覧に加えました: " + book["title"])
                 return
             add_row(
@@ -134,6 +126,7 @@ class BooklogInventory(ft.Column):
                 util.MOVED_STATE_DICT,
                 moved_from=book["category"],
             )
+            self.table.show_all()
             show(
                 "場所移動として一覧の最後に加えました: {}(今のカテゴリ: {})".format(
                     book["title"], book["category"]
@@ -283,6 +276,7 @@ class BooklogInventory(ft.Column):
                                 c["count"] -= 1
                         self.category["count"] += 1
                 self.table.rows.clear()
+                self.table.show_all()
                 self.category = None
                 show("")
                 self.page.update()
@@ -293,8 +287,6 @@ class BooklogInventory(ft.Column):
         )
         self.dropdown = util.create_dropdown_location(self.categories, "カテゴリ")
         self.message = ft.Text("")
-        scroller = util.ScrollColumn(self.table)
-        self.scroll_position = util.ScrollPosition(scroller)
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
@@ -319,6 +311,6 @@ class BooklogInventory(ft.Column):
                 self.text,
                 self.message,
                 ft.Divider(),
-                scroller,
+                self.table,
             ]
         )

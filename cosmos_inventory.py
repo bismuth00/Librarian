@@ -94,17 +94,22 @@ class CosmosInventory(ft.Column):
                 last = "{} {}".format(
                     book.get("inventory_state", ""), book.get("inventory_date", "")
                 )
-                self.table.rows.append(
-                    ft.DataRow(
-                        cells=[
-                            ft.DataCell(ft.Text(len(self.table.rows) + 1)),
-                            ft.DataCell(ft.Text(book["class_id"], selectable=True)),
-                            ft.DataCell(ft.Text(book["title"], selectable=True)),
-                            ft.DataCell(ft.Text(last.strip())),
-                            ft.DataCell(self.checks[key]),
-                        ]
-                    )
+                cells = self.table.create_cells(
+                    {
+                        "class_id": book["class_id"],
+                        "title": book["title"],
+                        "inventory": last.strip(),
+                        "checked": "",
+                    }
                 )
+                cells[4].content = ft.Container(
+                    self.checks[key],
+                    width=self.table.widths["checked"],
+                    alignment=ft.alignment.center_left,
+                )
+                self.table.rows.append(util.BookListRow(cells))
+            self.table.show_all()
+            self.scroll_position.reset()
             show("")
             update_summary()
             self.text.focus()
@@ -190,6 +195,7 @@ class CosmosInventory(ft.Column):
             self.books.update(books)
             checked, unknown = count()
             self.table.rows.clear()
+            self.table.show_all()
             self.checks.clear()
             self.candidates.controls.clear()
             update_summary()
@@ -226,18 +232,10 @@ class CosmosInventory(ft.Column):
         self.message = ft.Text("")
         self.summary = ft.Text("")
 
-        self.table = ft.DataTable(
-            columns=[
-                ft.DataColumn(ft.Text("")),
-                ft.DataColumn(ft.Text("管理番号")),
-                ft.DataColumn(ft.Text("書名")),
-                ft.DataColumn(ft.Text("前回の棚卸")),
-                ft.DataColumn(ft.Text("確認済み")),
-            ],
+        self.table = util.BookList(
+            self.page, ["number", "class_id", "title", "inventory", "checked"]
         )
-
-        scroller = util.ScrollColumn(self.table)
-        self.scroll_position = util.ScrollPosition(scroller)
+        self.scroll_position = util.ScrollPosition(self.table.view)
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
@@ -265,6 +263,6 @@ class CosmosInventory(ft.Column):
                 self.candidates,
                 self.summary,
                 ft.Divider(),
-                scroller,
+                self.table,
             ]
         )
