@@ -1,3 +1,4 @@
+import html
 import time
 import re
 import os
@@ -10,6 +11,8 @@ from selenium.webdriver.support.select import Select
 import flet as ft
 
 UNREGISTERED = "未登録"
+ITEM_URL = "https://booklog.jp/item/1/"
+HEADERS = {"User-Agent": "Librarian/1.0 (+https://github.com/bismuth00/Librarian)"}
 STATE_UNKNOWN_KEY = "unknown"
 STATE_UNKNOWN_VALUE = "所在不明"
 STATE_CHECKED_KEY = "checked"
@@ -222,6 +225,23 @@ def get_registered_books(driver, asins):
         driver.get("https://booklog.jp/home")
     driver.set_script_timeout(60)
     return driver.execute_async_script(FETCH_BOOKS, asins)
+
+
+def fetch_title(asin):
+    """ブクログの本のページから書名を調べる。ブクログにない本は空の文字列を返す
+
+    ログインしなくても見られるページなので、画面(driver)を使わず、裏でも呼べる。
+    続けて呼ぶときは、呼ぶ側で間隔を空ける。
+    """
+    response = requests.get(ITEM_URL + asin, headers=HEADERS, timeout=20)
+    if response.status_code == 404:
+        return ""
+    response.raise_for_status()
+    m = re.search(r"<h1[^>]*>(.*?)</h1>", response.text, re.DOTALL)
+    if not m:
+        raise ValueError("ブクログの本のページの形式が変わっています")
+    title = html.unescape(re.sub(r"<[^>]+>", "", m.group(1)))
+    return re.sub(r"\s+", " ", title).strip()
 
 
 def get_registered_categories(driver, asins):

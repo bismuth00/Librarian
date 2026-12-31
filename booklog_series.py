@@ -1,4 +1,5 @@
 import threading
+import time
 
 import added_volume_dialog
 import added_volumes
@@ -16,6 +17,8 @@ import volumes
 UNREGISTERED = util.UNREGISTERED
 CHUNK = 24
 MAX_CANDIDATES = 50
+# ブクログの書名を裏で 1 冊ずつ調べるときの間隔(秒)
+TITLE_INTERVAL = 1
 SEARCHING = "… 見つかったら表に追加します"
 
 
@@ -258,6 +261,29 @@ class BooklogSeries(ft.Column):
                     change()
                     self.page.update()
 
+            def add_titles(found, latest):
+                """最初の表示のあとに見つかった巻の書名を、ブクログのものにする"""
+                titles = {}
+                for book in found:
+                    # 最初の表示で調べた本と、本棚にある本は、書名が分かっている
+                    if book["asin"] in registered or latest[book["asin"]]["title"]:
+                        continue
+                    if self.shown != number:
+                        raise Cancelled
+                    if titles:
+                        time.sleep(TITLE_INTERVAL)
+                    try:
+                        titles[book["asin"]] = util.fetch_title(book["asin"])
+                    except Exception as e:
+                        # 元の書名のまま表示できるので、続けて問い合わせずにやめる
+                        print("書名を調べられませんでした:", type(e).__name__, e)
+                        break
+                if any(titles.values()):
+                    named = latest | {
+                        a: {**latest[a], "title": t} for a, t in titles.items()
+                    }
+                    update(lambda: show(found, named, shelf))
+
             asked = False
 
             def status(message):
@@ -319,6 +345,7 @@ class BooklogSeries(ft.Column):
                     )
 
                 update(finish)
+                add_titles(found, latest)
             except Cancelled:
                 pass
 
