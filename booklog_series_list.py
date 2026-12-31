@@ -2,6 +2,7 @@ import re
 import threading
 from collections import Counter
 
+import added_volumes
 import book_volumes
 import flet as ft
 import manga_db
@@ -147,12 +148,17 @@ class BooklogSeriesList(ft.Column):
             cache = manga_status.load_cache()
             saved = volumes.load_cache()
             edits = series_edits.load()
+            added = added_volumes.load()
             with self.lock:
                 for item, row in zip(self.series, self.table.rows):
                     entry = manga_status.find_saved(item["asins"], cache)
                     edit = series_edits.find(item["asins"], edits)
                     found = (
-                        max(item["volumes"] or 0, volumes.find_saved(item["asins"], saved)),
+                        max(
+                            item["volumes"] or 0,
+                            volumes.find_saved(item["asins"], saved),
+                            added_volumes.last(item["asins"], added),
+                        ),
                         item["edition"],
                     )
                     item["edited"] = edit is not None
