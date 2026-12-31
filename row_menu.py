@@ -1,3 +1,4 @@
+import copy
 from urllib.parse import urlencode
 
 import flet as ft
@@ -34,64 +35,79 @@ class RowMenu:
         self.search_author = search_author
         self.open_inventory = open_inventory
 
+    def without(self, name):
+        """name の項目を出さないメニューを返す。開いているタブ自身の操作を省くのに使う"""
+        menu = copy.copy(self)
+        setattr(menu, name, None)
+        return menu
+
     def create(self, asin="", title="", author="", categories=(), asins=None):
         """行にある項目だけを渡すと、その分のメニューを返す。項目がなければ空の部品を返す
 
         asins は、ASIN の列がない行で検索に使う本。
         """
+        author = author.strip()
         asins = asins or ([asin] if asin else [])
-        items = []
+        # 間を線で区切る項目のまとまり。移動先のタブごとに分け、タブを移らない操作は最後に置く
+        groups = []
 
-        def add(icon, text, action, *args):
-            items.append(
-                ft.PopupMenuItem(
-                    icon=icon, text=text, height=40, on_click=lambda _: action(*args)
-                )
+        def item(icon, text, action, *args):
+            return ft.PopupMenuItem(
+                icon=icon, text=text, height=40, on_click=lambda _: action(*args)
             )
 
+        def add_tab(icon, text, action, *args):
+            if action:
+                groups.append([item(icon, text, action, *args)])
+
         if asin:
-            if self.search_info:
-                add(ft.Icons.MENU_BOOK, "書籍情報で検索", self.search_info, asin)
-            add(ft.Icons.OPEN_IN_BROWSER, "ASINをブラウザで検索", self.search_web, asin)
-            add(ft.Icons.COPY, "ASINをコピー", self.copy, asin)
-        if title:
-            if asins and self.search_list:
-                add(
-                    ft.Icons.FORMAT_LIST_NUMBERED,
-                    "シリーズ情報で検索",
-                    self.search_list,
-                    asins[0],
-                    title,
-                )
-            if asins and self.search_series:
-                add(
-                    ft.Icons.COLLECTIONS_BOOKMARK,
-                    "シリーズ検索で検索",
-                    self.search_series,
-                    asins,
-                )
-            add(ft.Icons.OPEN_IN_BROWSER, "書名をブラウザで検索", self.search_web, title)
-            add(ft.Icons.COPY, "書名をコピー", self.copy, title)
-        if author.strip():
-            if asins and self.search_author:
-                add(
-                    ft.Icons.PERSON_SEARCH,
-                    "作者検索で検索",
-                    self.search_author,
-                    asins[0],
-                )
-            add(ft.Icons.OPEN_IN_BROWSER, "作者名をブラウザで検索", self.search_web, author)
-            add(ft.Icons.COPY, "作者名をコピー", self.copy, author)
+            add_tab(ft.Icons.MENU_BOOK, "書籍情報で検索", self.search_info, asin)
+        if title and asins:
+            add_tab(
+                ft.Icons.FORMAT_LIST_NUMBERED,
+                "シリーズ情報で検索",
+                self.search_list,
+                asins[0],
+                title,
+            )
+            add_tab(
+                ft.Icons.COLLECTIONS_BOOKMARK,
+                "シリーズ検索で検索",
+                self.search_series,
+                asins,
+            )
+        if author and asins:
+            add_tab(
+                ft.Icons.PERSON_SEARCH, "作者検索で検索", self.search_author, asins[0]
+            )
         if self.open_inventory:
-            # 変更前と変更後が同じときなどに、同じ項目を並べない
-            for category in dict.fromkeys(categories):
-                if category not in NOT_CATEGORIES:
-                    add(
+            groups.append(
+                [
+                    item(
                         ft.Icons.MOVE_DOWN,
                         "「{}」の棚卸を開く".format(category),
                         self.open_inventory,
                         category,
                     )
+                    # 変更前と変更後が同じときなどに、同じ項目を並べない
+                    for category in dict.fromkeys(categories)
+                    if category not in NOT_CATEGORIES
+                ]
+            )
+        texts = [("ASIN", asin), ("書名", title), ("作者名", author)]
+        for icon, label, action in (
+            (ft.Icons.OPEN_IN_BROWSER, "{}をブラウザで検索", self.search_web),
+            (ft.Icons.COPY, "{}をコピー", self.copy),
+        ):
+            groups.append(
+                [item(icon, label.format(name), action, text) for name, text in texts if text]
+            )
+
+        items = []
+        for group in filter(None, groups):
+            if items:
+                items.append(ft.PopupMenuItem())  # 中身がないと、区切り線になる
+            items.extend(group)
         if not items:
             return ft.Container()
         return ft.PopupMenuButton(
