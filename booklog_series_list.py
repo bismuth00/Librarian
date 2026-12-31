@@ -7,6 +7,7 @@ import flet as ft
 import manga_db
 import manga_status
 import series
+import series_edit_dialog
 import series_edits
 import shelf_series
 import util
@@ -94,7 +95,7 @@ class BooklogSeriesList(ft.Column):
             cells[4].content = ft.Row(
                 [
                     ft.Text(width=44),
-                    util.SmallButton(ft.Icons.EDIT, None, lambda _: edit_series(item)),
+                    series_edit_dialog.EditButton(lambda _: edit_series(item)),
                     util.SmallButton(
                         ft.Icons.OPEN_IN_NEW,
                         "作品のページを見る",
@@ -108,58 +109,9 @@ class BooklogSeriesList(ft.Column):
 
         def edit_series(item):
             """状態と既刊の巻数を、手動で変えるダイアログを開く"""
-            edit = series_edits.find(item["asins"]) or {"status": "", "volumes": 0}
-            auto_status, auto_volumes = item["auto"]
-            status = ft.Dropdown(
-                label="状態",
-                value=edit["status"] or STATUS_ALL,
-                options=[
-                    ft.DropdownOption(
-                        key=STATUS_ALL, text="自動 ({})".format(auto_status or "未確認")
-                    ),
-                    *(ft.DropdownOption(key=s, text=s) for s in manga_status.ALL_STATUSES),
-                ],
-                width=320,
+            series_edit_dialog.open_dialog(
+                self.page, item["title"], item["asins"], *item["auto"], refresh
             )
-            count = ft.TextField(
-                label="既刊の巻数",
-                value=str(edit["volumes"] or ""),
-                helper_text="空欄なら自動 ({})".format(auto_volumes or "不明"),
-                input_filter=ft.NumbersOnlyInputFilter(),
-                max_length=3,
-                counter_text=" ",
-                width=320,
-                on_submit=lambda _: save(status.value, count.value),
-            )
-
-            def save(new_status, new_count):
-                # 自動は、状態を指定していないものとして保存する
-                if new_status == STATUS_ALL:
-                    new_status = ""
-                try:
-                    series_edits.save(item["asins"], new_status, int(new_count or 0))
-                except RuntimeError as e:
-                    self.page.close(dialog)
-                    util.open_error_dialog(self.page, str(e))
-                    return
-                self.page.close(dialog)
-                refresh()
-
-            dialog = ft.AlertDialog(
-                modal=True,
-                title=ft.Text(item["title"]),
-                content=ft.Column([status, count], spacing=20, tight=True, width=320),
-                actions=[
-                    ft.TextButton(
-                        "自動に戻す",
-                        on_click=lambda _: save("", ""),
-                        disabled=not (edit["status"] or edit["volumes"]),
-                    ),
-                    ft.TextButton("キャンセル", on_click=lambda _: self.page.close(dialog)),
-                    ft.FilledButton("保存", on_click=lambda _: save(status.value, count.value)),
-                ],
-            )
-            self.page.open(dialog)
 
         def status_of(row):
             return row.cells[4].content.controls[0].value or STATUS_NONE
@@ -216,10 +168,7 @@ class BooklogSeriesList(ft.Column):
                     mark.tooltip = "{}巻まですべて持っています".format(count)
                     text, pencil, link = row.cells[4].content.controls
                     text.value = shown["status"] if shown else ""
-                    pencil.icon_color = ft.Colors.PRIMARY if edit else ft.Colors.OUTLINE
-                    pencil.tooltip = "状態と既刊を変える" + (
-                        "(手動で変更しています)" if edit else ""
-                    )
+                    pencil.mark(edit)
                     link.data = entry["url"] if entry else ""
                     link.visible = bool(link.data)
                     # 状態を 1 つでも表示しているときは、出典を示す
