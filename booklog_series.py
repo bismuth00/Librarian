@@ -116,7 +116,17 @@ class BooklogSeries(ft.Column):
                 " / エラー {}".format(failed) if failed else "",
             )
 
-        def complete(number, asin, books, missing, shown, registered, shelf, add_owned):
+        def complete(
+            number,
+            asin,
+            books,
+            missing,
+            shown,
+            registered,
+            shelf,
+            add_owned,
+            same_series,
+        ):
             """足りない巻を裏で調べ、見つかったら表に加える。number は表示した結果の番号
 
             ほかのタブの操作とぶつからないよう、ここではブクログの画面(driver)を使わない。
@@ -139,7 +149,7 @@ class BooklogSeries(ft.Column):
             try:
                 try:
                     found, note = manga_db.complete_series(
-                        asin, books, missing, status, add_owned
+                        asin, books, missing, status, add_owned, same_series
                     )
                 except Cancelled:
                     raise
@@ -223,15 +233,17 @@ class BooklogSeries(ft.Column):
                     def add_owned(books):
                         return shelf_series.add_owned(asin, books, groups, shelf_asins)
 
+                    # 持っている巻と同じ版の本を選べるようにする
+                    same_series = shelf_series.find_owned(asin, groups)
                     local, missing = manga_db.find_local_series(
-                        asin, wait.status, add_owned
+                        asin, wait.status, add_owned, same_series
                     )
                     # データにないシリーズでも、持っている本は先に表示する
                     books, note = local or add_owned([]), None
                     background = bool(books)
                     if not background:
                         books, note = manga_db.complete_series(
-                            asin, [], [], wait.status, add_owned
+                            asin, [], [], wait.status, add_owned, same_series
                         )
                     if not books:
                         error = "本が見つかりませんでした"
@@ -259,6 +271,7 @@ class BooklogSeries(ft.Column):
                             registered,
                             shelf,
                             add_owned,
+                            same_series,
                         )
                     self.text.value = ""
                 except Exception as e:

@@ -393,8 +393,48 @@ def guess_title(asin):
     return (names[0], creator_name(creator)) if names else None
 
 
-def find_series(asin):
-    """ASIN の本と同じシリーズの本を巻の順に返す。本が見つからなければ空のリストを返す"""
+def prefer_owned(selected, books, owned):
+    """持っていない巻に、持っている巻と同じ版の本がほかにあれば入れ替える
+
+    同じ版でも、巻によって副題が登録されていたりいなかったりする。検索した本の副題に
+    そろえると、特装版などの別の版が選ばれることがあるため。
+    owned は、本棚にある同じシリーズの本の ASIN。selected は books から選んだ本。
+    """
+
+    def edition(book):
+        return book["publisher"], book["subtitle"], book["label"]
+
+    editions = {edition(b) for b in books if b["asin"] in owned}
+    # ISBN は出版社がまとめて割り当てるので、同じ版の巻は番号が近く、特装版などは離れている
+    # 1冊だけ近いのは偶然かもしれないので、2冊以上あるときだけ同じ版とみなす
+    ranges = Counter(asin[:n] for asin in owned for n in (5, 7))
+    ranges = Counter({k: count for k, count in ranges.items() if count > 1})
+
+    def score(book):
+        return ranges[book["asin"][:5]], ranges[book["asin"][:7]]
+
+    best = {}
+    for book in sorted(books, key=lambda b: b["asin"]):
+        number = book["number"]
+        # 全集や外伝など、持っている巻にないレーベルや副題の本には替えない
+        if edition(book) in editions and (
+            number not in best or score(book) > score(best[number])
+        ):
+            best[number] = book
+    result = {}
+    for book in selected:
+        other = best.get(book["number"], book)
+        if book["asin"] not in owned and score(other) > score(book):
+            book = other
+        result[book["asin"]] = book
+    return list(result.values())
+
+
+def find_series(asin, owned=()):
+    """ASIN の本と同じシリーズの本を巻の順に返す。本が見つからなければ空のリストを返す
+
+    owned は、本棚にある同じシリーズの本の ASIN。
+    """
     guess = guess_title(asin)
     found = search_title(*guess, asin) if guess else []
     seeds = [b for b in found if b["asin"] == asin]
@@ -431,7 +471,8 @@ def find_series(asin):
         known = books.setdefault(book["asin"], book)
         if known is not seed and not known["label"] and book["label"]:
             books[book["asin"]] = book
+    found = list(books.values())
     return sorted(
-        select_edition(seed, list(books.values())),
+        prefer_owned(select_edition(seed, found), found, owned),
         key=lambda b: (b["number"], b["asin"]),
     )
