@@ -253,12 +253,12 @@ def find_group(asin, books, groups):
 
 
 def find_owned(asin, groups):
-    """ASIN の本が本棚にあれば、同じシリーズの本棚の本の ASIN を返す。なければ空にする"""
+    """ASIN の本が本棚にあれば、同じシリーズの本棚の本の ASIN を巻の順に返す。なければ空にする"""
     for group in groups:
-        asins = {e["book"]["asin"] for e in group}
+        asins = [e["book"]["asin"] for e in group]
         if asin in asins:
             return asins
-    return set()
+    return []
 
 
 def add_shelf_candidates(name, candidates, groups, choose):

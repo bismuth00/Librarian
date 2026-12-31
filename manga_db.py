@@ -418,6 +418,19 @@ def choose_known(asins, status):
     return asins[0]
 
 
+def choose_linked(asin, owned, status):
+    """ASIN の本からPCのデータで同じシリーズの本が見つからなければ、見つかる本を owned から選ぶ
+
+    新しい巻は、データになかったり、あってもシリーズに結び付いていなかったりするため。
+    owned は、本棚にある同じシリーズの本の ASIN。替わりがなければ asin をそのまま返す。
+    """
+    if len(owned) > 1 and prepare(status):
+        for candidate in [asin, *owned]:
+            if len(find_local(candidate, owned)) > 1:
+                return candidate
+    return asin
+
+
 def find_known(asins):
     """PCのデータにある本を {ASIN: 本} で返す。データがまだなければ空にする"""
     if not read_meta():
