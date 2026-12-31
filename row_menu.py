@@ -11,6 +11,7 @@ class RowMenu:
     """一覧の行の右端に置く、その行の本を調べたりコピーしたりするメニュー
 
     search_list などは、メニューを選んだときに呼ぶ関数。渡さなければ、その項目は出さない。
+    search_info(asin): 「書籍情報」で検索する
     search_list(asin, title): 「シリーズ情報」の一覧を絞り込む
     search_series(asins): 「シリーズ検索」で検索する
     search_author(asin): 「作者検索」で検索する
@@ -20,12 +21,14 @@ class RowMenu:
     def __init__(
         self,
         page,
+        search_info=None,
         search_list=None,
         search_series=None,
         search_author=None,
         open_inventory=None,
     ):
         self.page = page
+        self.search_info = search_info
         self.search_list = search_list
         self.search_series = search_series
         self.search_author = search_author
@@ -47,6 +50,8 @@ class RowMenu:
             )
 
         if asin:
+            if self.search_info:
+                add(ft.Icons.MENU_BOOK, "書籍情報で検索", self.search_info, asin)
             add(ft.Icons.OPEN_IN_BROWSER, "ASINをブラウザで検索", self.search_web, asin)
             add(ft.Icons.COPY, "ASINをコピー", self.copy, asin)
         if title:
