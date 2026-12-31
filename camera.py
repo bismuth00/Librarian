@@ -105,7 +105,8 @@ class CameraPanel:
         self.entering = False  # 入力した内容を、タブが処理している間は True
         self.view = None
         self.unsettled = 0.0  # 最後にタブやダイアログが変わった時刻
-        self.last_seen = {}  # 入力した ISBN が最後に映った時刻
+        # タブごとに、入力した ISBN が最後に映った時刻。キーは (タブの id, ISBN)
+        self.last_seen = {}
 
         self.toggle = ft.Switch(
             label="カメラ",
@@ -217,7 +218,20 @@ class CameraPanel:
     def set_status(self, message):
         if not self.stopping.is_set():
             self.status.value = message
-            self.status.update()
+            self.refresh(self.status)
+
+    def is_closed(self):
+        return self.page.loop.is_closed()
+
+    def refresh(self, control):
+        """control の表示を更新する。アプリの画面が閉じたあとなら、カメラの処理を終わらせる"""
+        try:
+            control.update()
+        except RuntimeError:
+            # 画面が閉じてから shutdown が呼ばれるまでの間も、映像は届き続ける
+            if not self.is_closed():
+                raise
+            self.stopping.set()
 
     def capture_loop(self):
         index = load_camera_index()
@@ -259,7 +273,7 @@ class CameraPanel:
                     shown = time.monotonic()
                     self.image.src_base64 = encode_preview(frame)
                     self.image.visible = True
-                    self.image.update()
+                    self.refresh(self.image)
         finally:
             if capture:
                 capture.release()
@@ -315,30 +329,45 @@ class CameraPanel:
     def accept(self, isbn, taken, confirmed):
         """taken に撮影したコマから読んだ ISBN を、入力してよい状況なら入力する"""
         with self.accepting:
-            # 映り続けている本を、何度も入力しない。処理を待つ間も映った時刻は記録する
-            if isbn in self.last_seen:
-                left = taken - self.last_seen[isbn] > LEAVE_SECONDS
-                if not left or not confirmed:
-                    if not left:
-                        self.last_seen[isbn] = max(taken, self.last_seen[isbn])
-                    return
+            # 入力を待つ間も、ほかのタブを開いている間も、映った時刻は記録する
+            for key, seen in self.last_seen.items():
+                if key[1] == isbn and taken - seen <= LEAVE_SECONDS:
+                    self.last_seen[key] = max(taken, seen)
             if not confirmed or self.stopping.is_set():
                 return
             # 検索中やダイアログの表示中は待つ。前のタブのときに撮ったコマも使わない
             self.watch_screen()
             if taken - self.unsettled < SETTLE_SECONDS:
                 return
-            self.last_seen[isbn] = taken
+            # 映り続けている本を、同じタブに何度も入力しない
+            key = id(self.view), isbn
+            if key in self.last_seen and taken - self.last_seen[key] <= LEAVE_SECONDS:
+                return
+            self.last_seen[key] = taken
             self.entering = True
         winsound.MessageBeep()
         # 検索には時間がかかるので、その間も映像と読み取りが止まらないよう別に動かす
         threading.Thread(target=self.enter, args=(self.view, isbn), daemon=True).start()
+
+    def skip_seen(self, view):
+        """今映っている本を、view にはもう入力したものとして扱う
+
+        読み取った本の検索ボタンで開いたタブで、同じ本をもう一度検索しないため。
+        """
+        with self.accepting:
+            limit = time.monotonic() - LEAVE_SECONDS
+            for (_, isbn), seen in list(self.last_seen.items()):
+                if seen >= limit:
+                    key = id(view), isbn
+                    self.last_seen[key] = max(seen, self.last_seen.get(key, 0))
 
     def enter(self, view, isbn):
         try:
             self.set_status("{} を入力しました".format(isbn))
             type_isbn(self.page, view.text, isbn)
         except Exception as e:
+            if self.is_closed():
+                return
             print("カメラからの入力エラー:", type(e).__name__, e)
             self.set_status("{} の処理に失敗しました".format(isbn))
         finally:
