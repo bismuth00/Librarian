@@ -6,17 +6,15 @@ import util
 
 
 class BooklogExlibris(ft.Column):
-    def __init__(self, page, driver, search_series, search_author):
+    def __init__(self, page, driver, menu):
         super().__init__()
         self.page = page
         self.driver = driver
-        # 本の ASIN を渡すと、シリーズ検索や作者検索のタブで検索する関数
-        self.search_series = search_series
-        self.search_author = search_author
+        self.menu = menu
 
     def build(self):
         self.table = util.BookTable(
-            self.page, ["number", "asin", "title", "author", "category"]
+            self.page, ["number", "asin", "title", "author", "category", "menu"]
         )
 
         def lookup(asin):
@@ -40,21 +38,15 @@ class BooklogExlibris(ft.Column):
                 }
 
         def add_row(book):
-            row = self.table.create_row(book)
-            # 本が見つからなかった行には、検索のボタンを付けない
-            if book.get("found"):
-                add_button(row.cells[2], "シリーズ検索", self.search_series, book)
-                if book["author"].strip():
-                    add_button(row.cells[3], "作者検索", self.search_author, book)
-            self.table.rows.insert(0, row)
-
-        def add_button(cell, tooltip, search, book):
-            cell.content = util.TextWithButton(
-                cell.content,
-                util.SmallButton(
-                    ft.Icons.SEARCH, tooltip, lambda _: search(book["asin"])
-                ),
+            # 本が見つからなかった行の書名は、エラーの内容なので使わない
+            found = book.get("found")
+            menu = self.menu.create(
+                asin=book["asin"],
+                title=book["title"] if found else "",
+                author=book["author"],
+                categories=[book["category"]],
             )
+            self.table.rows.insert(0, self.table.create_row({**book, "menu": menu}))
 
         def submit(control):
             with util.OpenWaitDialog(self.page, "書籍情報取得中…") as wait:
@@ -72,9 +64,10 @@ class BooklogExlibris(ft.Column):
             self.page.update()
 
         def copy():
-            text = "\t".join(map(lambda x: x.label.value, self.table.columns[1:]))
+            # 左端の番号と右端のメニューは除く
+            text = "\t".join(map(lambda x: x.label.value, self.table.columns[1:-1]))
             for r in self.table.rows:
-                text += "\n" + "\t".join(map(lambda x: x.content.value, r.cells[1:]))
+                text += "\n" + "\t".join(map(lambda x: x.content.value, r.cells[1:-1]))
             subprocess.run("clip", input=text, text=True)
             self.text.focus()
 

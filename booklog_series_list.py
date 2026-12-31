@@ -20,26 +20,31 @@ STATUS_LABELS = {STATUS_NONE: "未確認", STATUS_EDITED: "手動で変更"}
 
 
 class BooklogSeriesList(ft.Column):
-    def __init__(self, page, shelf, search_books):
+    def __init__(self, page, shelf, menu):
         super().__init__()
         self.page = page
         self.shelf = shelf
-        # シリーズの本の ASIN を渡すと、シリーズ検索のタブで検索する関数
-        self.search_books = search_books
+        self.menu = menu
         self.series = None
         self.applied = None  # 一覧に反映してある、入力欄と状態の欄の内容
         self.lock = threading.Lock()
+        self.requested = None  # 次にタブを開いたときに絞り込む本の (ASIN, 書名)
+
+    def request_search(self, asin, title):
+        """次にタブを開いたときに、本のシリーズに絞り込む"""
+        self.requested = asin, title
 
     def on_open(self):
         """タブを開いたときに呼ばれる。まだ読み込んでいなければ、一覧を表示する"""
-        if self.series is None:
+        if self.series is None or self.requested:
             self.show(False)
         else:
             self.refresh()
 
     def build(self):
         self.table = util.BookList(
-            self.page, ["number", "title", "count", "volumes", "status", "categories"]
+            self.page,
+            ["number", "title", "count", "volumes", "status", "categories", "menu"],
         )
         self.table.labels[1].value = "シリーズ名"
         self.table.labels[3].tooltip = (
@@ -68,17 +73,14 @@ class BooklogSeriesList(ft.Column):
                     "status": "",
                     # 2 行に収まらない分は、ツールチップで見せる
                     "categories": "\n".join(names[:2]) + (" …" if names[2:] else ""),
+                    "menu": self.menu.create(
+                        title=item["title"],
+                        categories=[name for name, _ in item["categories"]],
+                        asins=item["asins"],
+                    ),
                 }
             )
-            cells[-1].content.tooltip = "\n".join(names)
-            cells[1].content = util.TextWithButton(
-                cells[1].content,
-                util.SmallButton(
-                    ft.Icons.SEARCH,
-                    "シリーズ検索",
-                    lambda _: self.search_books(item["asins"]),
-                ),
-            )
+            cells[5].content.tooltip = "\n".join(names)
             # 出版されている巻数。すべて持っていれば、横に印を付ける
             cells[3].content = ft.Row(
                 [
@@ -312,6 +314,16 @@ class BooklogSeriesList(ft.Column):
             self.applied = query, status
             return error
 
+        def fill_requested():
+            """ほかの一覧のメニューから検索するときに、その本を入力欄に入れる"""
+            asin, title = self.requested
+            self.requested = None
+            # 持っていない本は、同じシリーズの本を持っているかもしれないので、書名で探す
+            if not util.verify_asin(asin) or not any(search(asin, None)):
+                asin = shelf_series.split_title(title)[0]
+            self.text.value = asin
+            self.status.value = STATUS_ALL
+
         def on_change(_):
             # 速く打つと処理が重なるので、順番を待ってから、そのときの内容を 1 回だけ反映する
             with self.lock:
@@ -353,6 +365,8 @@ class BooklogSeriesList(ft.Column):
                         ).start()
                     update_statuses()
                     with self.lock:
+                        if self.requested:
+                            fill_requested()
                         error = apply()
                     if not reload:
                         self.scroll_position.reset()

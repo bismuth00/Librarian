@@ -31,10 +31,11 @@ def match_book(book, text):
 
 
 class CosmosInventory(ft.Column):
-    def __init__(self, page, books):
+    def __init__(self, page, books, menu):
         super().__init__()
         self.page = page
         self.books = books
+        self.menu = menu
 
     def build(self):
         self.checks = {}
@@ -68,6 +69,19 @@ class CosmosInventory(ft.Column):
             checked = sum(1 for c in self.checks.values() if c.value)
             return checked, len(self.checks) - checked
 
+        def select_category(name):
+            """場所は「すべて」にして、カテゴリの欄で name を選ぶ
+
+            棚卸中の一覧を消さないよう、「データ取得」を押すまで読み込みは始めない。
+            """
+            self.location.value = FILTER_ALL
+            self.category.value = FILTER_PREFIX + name
+            message = "「{}」を選びました。「データ取得」を押すと読み込みます".format(name)
+            if self.checks:
+                message += "(今の一覧は消えます)"
+            show(message)
+            self.page.update()
+
         def update_summary():
             self.summary.value = "確認済み {}件 / 未確認 {}件".format(*count())
 
@@ -100,6 +114,7 @@ class CosmosInventory(ft.Column):
                         "title": book["title"],
                         "inventory": last.strip(),
                         "checked": "",
+                        "menu": self.menu.create(title=book["title"]),
                     }
                 )
                 cells[4].content = ft.Container(
@@ -220,6 +235,7 @@ class CosmosInventory(ft.Column):
             )
             self.page.open(dialog)
 
+        self.select_category = select_category
         self.location = create_filter("場所", get_location)
         self.category = create_filter("カテゴリ", lambda b: b["category"])
         # 全件の表示は時間がかかるので、最初のカテゴリを選んでおく
@@ -233,7 +249,7 @@ class CosmosInventory(ft.Column):
         self.summary = ft.Text("")
 
         self.table = util.BookList(
-            self.page, ["number", "class_id", "title", "inventory", "checked"]
+            self.page, ["number", "class_id", "title", "inventory", "checked", "menu"]
         )
         self.scroll_position = util.ScrollPosition(self.table.view)
         self.controls.extend(

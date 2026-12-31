@@ -283,7 +283,18 @@ def update_dropdown_location(dropdown, categories, page):
 
 def has_open_dialog(page):
     # 開いているダイアログを調べる公開の API がない
-    return any(getattr(c, "open", False) for c in page._Page__offstage.controls)
+    return any(
+        getattr(c, "open", False) and not isinstance(c, ft.SnackBar)
+        for c in page._Page__offstage.controls
+    )
+
+
+def open_tab(tabs, view):
+    """tabs のうち、中身が view のタブを開く"""
+    tabs.selected_index = [tab.content for tab in tabs.tabs].index(view)
+    tabs.update()
+    # コードからタブを変えたときは、イベントが起きない
+    tabs.on_change(None)
 
 
 class OpenWaitDialog:
@@ -380,19 +391,6 @@ class CopyableText(ft.Row):
         self.value = value
 
 
-class TextWithButton(ft.Row):
-    """一覧の文字列のすぐ右にボタンを置いたもの。ft.Text と同じく value で値を読める
-
-    長い文字列は、ボタンの分だけ狭くして省略する。
-    """
-
-    def __init__(self, text, button):
-        super().__init__([text, button], spacing=4, width=text.width)
-        text.width = None
-        text.expand = text.expand_loose = True
-        self.value = text.value
-
-
 class ScrollPosition:
     """スクロールする部品の位置を覚えておき、タブを開き直したときに元の位置に戻す
 
@@ -437,6 +435,7 @@ class BookColumns:
 
     入りきらない文字は 2 行で省略し、ツールチップで見せる。selectable にすると省略や縦の
     中央揃えが効かないので、文字を選択させたいときは、一覧ごと ft.SelectionArea に入れる。
+    menu の列には、row_menu.RowMenu で作った部品を渡す。
     """
 
     LABELS = {
@@ -455,12 +454,16 @@ class BookColumns:
         "class_id": "管理番号",
         "inventory": "前回の棚卸",
         "checked": "確認済み",
+        "before": "変更前",
+        "after": "変更後",
+        "location": "場所",
+        "menu": "",
     }
     # 中身の長さがおおよそ決まっている列の幅
     WIDTHS = {
         "number": 32,
         "volume": 88,
-        "asin": 116,
+        "asin": 96,
         "category": 120,
         "count": 48,
         "volumes": 64,
@@ -471,6 +474,10 @@ class BookColumns:
         "class_id": 88,
         "inventory": 160,
         "checked": 64,
+        "before": 120,
+        "after": 120,
+        "location": 64,
+        "menu": 32,
     }
     SPACING = 28
     MARGIN = 16
@@ -522,10 +529,9 @@ class BookColumns:
             width = self.widths[name]
             if name == "number":
                 return ft.Text(len(self.rows) + 1, width=width)
-            if name == "asin":
-                cell = CopyableText(book["asin"])
-                cell.width = width
-                return cell
+            if name == "menu":
+                book["menu"].width = width
+                return book["menu"]
             return ft.Text(
                 book[name],
                 width=width,
