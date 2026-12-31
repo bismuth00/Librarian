@@ -58,11 +58,6 @@ STATUSES = [
     (r"\bcomplete", COMPLETE),
     (r"\bincomplete|discontinued", UNFINISHED),
 ]
-# 欄の書き方だけでは正しく分けられない作品の状態。キーは、作品のページの URL にある番号
-CORRECTIONS = {
-    "mx66vsy": COMPLETE,  # サツドウ「Cancelled - Author's death」
-    "idemrsd": COMPLETE,  # Void: No. Nine -9番目のウツロ-「Cancelled」
-}
 
 # 問い合わせを 1 つずつにするためのロックと、ファイルを書き換えるためのロック
 request_lock = threading.Lock()
@@ -109,12 +104,6 @@ def parse_status(text):
         if any(re.search(pattern, line, re.IGNORECASE) for line in lines):
             return status
     return UNKNOWN
-
-
-def get_status(details):
-    """作品の詳しい情報から、画面に表示する状態を決める"""
-    m = re.search(r"/series/(\w+)", details.get("url") or "")
-    return CORRECTIONS.get(m and m[1]) or parse_status(details.get("status"))
 
 
 def parse_volumes(text):
@@ -176,7 +165,7 @@ def search(titles, creators):
             if same is False:
                 continue
             entry = {
-                "status": get_status(details),
+                "status": parse_status(details.get("status")),
                 "volumes": parse_volumes(details.get("status")),
                 "title": details.get("title") or "",
                 "url": details.get("url") or "",

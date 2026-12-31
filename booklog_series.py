@@ -4,6 +4,7 @@ import flet as ft
 import manga_db
 import manga_status
 import series
+import series_edits
 import shelf_series
 import util
 import volumes
@@ -27,6 +28,9 @@ class BooklogSeries(ft.Column):
         # 画面に結果を出すたびに増やす。裏の検索が、別の検索の結果を上書きしないため
         self.shown = 0
         self.lock = threading.Lock()
+        # 状態を表示しているシリーズの本と、調べた結果
+        self.members = []
+        self.entry = None
 
     def find_owned(self, books, categories, shelf):
         """未登録の本のうち、同じ巻の別の版が本棚にあるものを {ASIN: 本棚の本} で返す"""
@@ -37,6 +41,12 @@ class BooklogSeries(ft.Column):
         unregistered = {b["asin"] for b in books}
         shelf = [b for b in shelf if b["asin"] not in unregistered]
         return shelf_series.find_other_editions(books, shelf)
+
+    def on_open(self):
+        """タブを開いたときに呼ばれる。「シリーズ情報」で変えた状態を反映する"""
+        with self.lock:
+            self.show_status(self.entry)
+            self.page.update()
 
     def build(self):
         self.table = util.BookTable(
@@ -61,7 +71,10 @@ class BooklogSeries(ft.Column):
 
         def show_status(entry):
             """完結しているかどうかを表示する。entry は manga_status の結果。None なら隠す"""
-            self.status.visible = self.source.visible = entry is not None
+            self.entry = entry
+            self.source.visible = entry is not None
+            entry = series_edits.apply_status(entry, series_edits.find(self.members))
+            self.status.visible = entry is not None
             if entry is None:
                 return
             self.status.value = "状態: " + entry["status"]
@@ -297,7 +310,7 @@ class BooklogSeries(ft.Column):
                         self.scroll_position.reset()
                         show_banner(note or "", ft.Icons.INFO_OUTLINE)
                         # 前に調べた結果があれば、古くても先に表示しておく
-                        members = same_series + asins
+                        self.members = members = same_series + asins
                         show_status(manga_status.find_saved(members))
                     group = shelf_series.find_group(asin, books, groups)
                     check = (
@@ -387,6 +400,7 @@ class BooklogSeries(ft.Column):
             self.page.open(dialog)
 
         self.search_books = submit
+        self.show_status = show_status
         self.text = ft.TextField(
             label="書名 or ISBN or ASIN", on_submit=lambda _: submit()
         )

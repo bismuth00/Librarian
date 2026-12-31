@@ -7,6 +7,7 @@ import flet as ft
 import manga_db
 import manga_status
 import series
+import series_edits
 import shelf_series
 import util
 import volumes
@@ -14,6 +15,8 @@ import volumes
 # 状態で絞り込む欄の選択肢。シリーズの状態が空文字のものは、まだ調べていない
 STATUS_ALL = "all"
 STATUS_NONE = "none"
+STATUS_EDITED = "edited"
+STATUS_LABELS = {STATUS_NONE: "未確認", STATUS_EDITED: "手動で変更"}
 
 
 class BooklogSeriesList(ft.Column):
@@ -43,7 +46,9 @@ class BooklogSeriesList(ft.Column):
             "出版されている巻数です。「〜30」は30巻まで確認できたもので、さらに出ているかもしれません。\n"
             "チェックは、その巻まですべて持っている印です"
         )
-        self.table.labels[4].tooltip = "シリーズ検索をしたシリーズだけに表示します"
+        self.table.labels[4].tooltip = (
+            "シリーズ検索をしたシリーズだけに表示します。鉛筆のボタンで、既刊と一緒に変えられます"
+        )
         self.source = util.SourceLink(
             "状態と巻数の一部の出典: " + manga_status.SOURCE, manga_status.SOURCE_URL
         )
@@ -83,10 +88,11 @@ class BooklogSeriesList(ft.Column):
                 spacing=4,
                 width=cells[3].content.width,
             )
-            # 完結しているかどうか。押すと、出典のページを開く
+            # 完結しているかどうか。手動で変えるボタンと、出典のページを開くボタンを付ける
             cells[4].content = ft.Row(
                 [
-                    ft.Text(),
+                    ft.Text(width=44),
+                    util.SmallButton(ft.Icons.EDIT, None, lambda _: edit_series(item)),
                     util.SmallButton(
                         ft.Icons.OPEN_IN_NEW,
                         "作品のページを見る",
@@ -98,15 +104,75 @@ class BooklogSeriesList(ft.Column):
             )
             return util.BookListRow(cells)
 
+        def edit_series(item):
+            """状態と既刊の巻数を、手動で変えるダイアログを開く"""
+            edit = series_edits.find(item["asins"]) or {"status": "", "volumes": 0}
+            auto_status, auto_volumes = item["auto"]
+            status = ft.Dropdown(
+                label="状態",
+                value=edit["status"] or STATUS_ALL,
+                options=[
+                    ft.DropdownOption(
+                        key=STATUS_ALL, text="自動 ({})".format(auto_status or "未確認")
+                    ),
+                    *(ft.DropdownOption(key=s, text=s) for s in manga_status.ALL_STATUSES),
+                ],
+                width=320,
+            )
+            count = ft.TextField(
+                label="既刊の巻数",
+                value=str(edit["volumes"] or ""),
+                helper_text="空欄なら自動 ({})".format(auto_volumes or "不明"),
+                input_filter=ft.NumbersOnlyInputFilter(),
+                max_length=3,
+                counter_text=" ",
+                width=320,
+                on_submit=lambda _: save(status.value, count.value),
+            )
+
+            def save(new_status, new_count):
+                # 自動は、状態を指定していないものとして保存する
+                if new_status == STATUS_ALL:
+                    new_status = ""
+                try:
+                    series_edits.save(item["asins"], new_status, int(new_count or 0))
+                except RuntimeError as e:
+                    self.page.close(dialog)
+                    util.open_error_dialog(self.page, str(e))
+                    return
+                self.page.close(dialog)
+                refresh()
+
+            dialog = ft.AlertDialog(
+                modal=True,
+                title=ft.Text(item["title"]),
+                content=ft.Column([status, count], spacing=20, tight=True, width=320),
+                actions=[
+                    ft.TextButton(
+                        "自動に戻す",
+                        on_click=lambda _: save("", ""),
+                        disabled=not (edit["status"] or edit["volumes"]),
+                    ),
+                    ft.TextButton("キャンセル", on_click=lambda _: self.page.close(dialog)),
+                    ft.FilledButton("保存", on_click=lambda _: save(status.value, count.value)),
+                ],
+            )
+            self.page.open(dialog)
+
         def status_of(row):
             return row.cells[4].content.controls[0].value or STATUS_NONE
+
+        def has_status(item, row, status):
+            return item["edited"] if status == STATUS_EDITED else status_of(row) == status
 
         def update_options():
             """状態で絞り込む欄の選択肢に付けた、シリーズの数を更新する"""
             counts = Counter(status_of(row) for row in self.table.rows)
             options = [(STATUS_ALL, "すべて", len(self.table.rows))]
             options += [(s, s, counts[s]) for s in manga_status.ALL_STATUSES]
-            options.append((STATUS_NONE, "未確認", counts[STATUS_NONE]))
+            options.append((STATUS_NONE, STATUS_LABELS[STATUS_NONE], counts[STATUS_NONE]))
+            edited = sum(item["edited"] for item in self.series or [])
+            options.append((STATUS_EDITED, STATUS_LABELS[STATUS_EDITED], edited))
             texts = {key: "{} ({})".format(text, count) for key, text, count in options}
             if texts == self.status.data:
                 return
@@ -122,22 +188,36 @@ class BooklogSeriesList(ft.Column):
             self.status_box.controls = [self.status]
 
         def update_statuses():
-            """シリーズ検索のときに保存した、完結しているかどうかと巻数を一覧に反映する"""
+            """シリーズ検索のときに保存した状態と巻数、手動で変えた内容を一覧に反映する"""
             cache = manga_status.load_cache()
             saved = volumes.load_cache()
+            edits = series_edits.load()
             with self.lock:
                 for item, row in zip(self.series, self.table.rows):
                     entry = manga_status.find_saved(item["asins"], cache)
-                    text, mark = row.cells[3].content.controls
-                    count, text.value = volumes.describe(
+                    edit = series_edits.find(item["asins"], edits)
+                    found = (
                         max(item["volumes"] or 0, volumes.find_saved(item["asins"], saved)),
                         item["edition"],
-                        entry,
+                    )
+                    item["edited"] = edit is not None
+                    item["auto"] = (
+                        entry["status"] if entry else "",
+                        volumes.describe(*found, entry)[1],
+                    )
+                    shown = series_edits.apply_status(entry, edit)
+                    text, mark = row.cells[3].content.controls
+                    count, text.value = volumes.describe(
+                        *found, shown, edit["volumes"] if edit else 0
                     )
                     mark.visible = volumes.owns_all(item["group"], count)
                     mark.tooltip = "{}巻まですべて持っています".format(count)
-                    text, link = row.cells[4].content.controls
-                    text.value = entry["status"] if entry else ""
+                    text, pencil, link = row.cells[4].content.controls
+                    text.value = shown["status"] if shown else ""
+                    pencil.icon_color = ft.Colors.PRIMARY if edit else ft.Colors.OUTLINE
+                    pencil.tooltip = "状態と既刊を変える" + (
+                        "(手動で変更しています)" if edit else ""
+                    )
                     link.data = entry["url"] if entry else ""
                     link.visible = bool(link.data)
                     # 状態を 1 つでも表示しているときは、出典を示す
@@ -212,10 +292,10 @@ class BooklogSeriesList(ft.Column):
             if status != STATUS_ALL:
                 found = any(matches)
                 matches = [
-                    match and status_of(row) == status
-                    for match, row in zip(matches, self.table.rows)
+                    match and has_status(item, row, status)
+                    for match, item, row in zip(matches, self.series, self.table.rows)
                 ]
-                label = "未確認" if status == STATUS_NONE else status
+                label = STATUS_LABELS.get(status, status)
                 conditions.append("状態「{}」".format(label))
                 if found and conditions[1:] and not any(matches):
                     error = "{}のシリーズが見つかりませんでした".format("と".join(conditions))
