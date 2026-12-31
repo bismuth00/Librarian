@@ -164,7 +164,10 @@ def search(keep_unnumbered=False, **params):
 
 
 def creator_name(creator):
-    """「遠藤, 達哉, 1980-」を「遠藤達哉」にする"""
+    """「遠藤, 達哉, 1980-」や「遠藤 達哉／著」を「遠藤達哉」にする"""
+    creator = re.sub(
+        r"[/／]\s*(著|作|画|絵|原作|原案|作画|漫画|まんが|マンガ)(?=[\s,，、]|$)", "", creator
+    )
     return re.sub(r"[\s,，/／、]|\d{4}-(\d{4})?", "", creator)
 
 

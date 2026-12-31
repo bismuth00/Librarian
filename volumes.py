@@ -70,8 +70,10 @@ def describe(volumes, edition, entry, edit=None):
     ended = (manga_status.COMPLETE, manga_status.UNFINISHED)
     entry = series_edits.apply_status(entry, edit)
     finished = entry and entry["status"] in ended
-    # 手動で終わったことにしたシリーズには、新しい巻は出ない
-    confirmed = edit and edit["status"] in ended
+    # 手動で終わったことにしたシリーズと、未完で終わったシリーズには、新しい巻は出ない
+    confirmed = (edit and edit["status"] in ended) or (
+        finished and entry["status"] == manga_status.UNFINISHED
+    )
     if fixed:
         return fixed, str(fixed) if finished else "〜{}".format(fixed)
     if finished and volumes in others:
