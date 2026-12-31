@@ -1,8 +1,11 @@
 import json
+import os
+import signal
 import threading
 
 import flet as ft
 
+import browser_window
 import camera
 import key_focus
 import util
@@ -76,3 +79,8 @@ def main(page: ft.Page):
 
 ft.app(target=main)
 camera.shutdown()
+# Flet は Ctrl+C を受けると、2 回目で強制終了するように SIGINT の設定を戻す
+if signal.getsignal(signal.SIGINT) is signal.SIG_DFL:
+    browser_window.interrupt()
+    # ブラウザがなくなって進めなくなった処理を待たずに、1 回の Ctrl+C で終わらせる
+    os._exit(0)
