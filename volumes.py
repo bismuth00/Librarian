@@ -11,6 +11,7 @@ import threading
 
 import manga_db
 import manga_status
+import series_edits
 import shelf_series
 
 CACHE_FILE = "volumes_cache.json"
@@ -56,16 +57,21 @@ def find(group, shelf_asins):
     return count(books, group), any(EDITION.search(n) for n in names)
 
 
-def describe(volumes, edition, entry, fixed=0):
+def describe(volumes, edition, entry, edit=None):
     """巻数と、画面の表示を返す。それより新しい巻が出ているかもしれなければ、前に「〜」を付ける
 
     volumes は PCのデータなどで分かった巻数、edition は別の版かどうか、
-    entry は manga_status の保存した結果(なければ None)、fixed は手動で入れた巻数(なければ 0)。
+    entry は manga_status の保存した結果(なければ None)、edit は手動で変えた内容(なければ None)。
     """
+    fixed = edit["volumes"] if edit else 0
     if not volumes and not fixed:
         return 0, ""
     others = (entry or {}).get("volumes") or []
-    finished = entry and entry["status"] in (manga_status.COMPLETE, manga_status.UNFINISHED)
+    ended = (manga_status.COMPLETE, manga_status.UNFINISHED)
+    entry = series_edits.apply_status(entry, edit)
+    finished = entry and entry["status"] in ended
+    # 手動で終わったことにしたシリーズには、新しい巻は出ない
+    confirmed = edit and edit["status"] in ended
     if fixed:
         return fixed, str(fixed) if finished else "〜{}".format(fixed)
     if finished and volumes in others:
@@ -74,7 +80,7 @@ def describe(volumes, edition, entry, fixed=0):
     # 版によって巻の区切りが違うので、同じ版と考えられて、差が小さいときだけ使う
     if len(others) == 1 and not edition and volumes < others[0] <= volumes + MAX_GAP:
         volumes = others[0]
-    return volumes, "〜{}".format(volumes)
+    return volumes, str(volumes) if confirmed else "〜{}".format(volumes)
 
 
 def owns_all(group, volumes):

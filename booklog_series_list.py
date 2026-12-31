@@ -162,9 +162,7 @@ class BooklogSeriesList(ft.Column):
                     )
                     shown = series_edits.apply_status(entry, edit)
                     text, mark = row.cells[3].content.controls
-                    count, text.value = volumes.describe(
-                        *found, shown, edit["volumes"] if edit else 0
-                    )
+                    count, text.value = volumes.describe(*found, entry, edit)
                     mark.visible = volumes.owns_all(item["group"], count)
                     mark.tooltip = "{}巻まですべて持っています".format(count)
                     text = row.cells[4].content
