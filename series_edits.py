@@ -3,32 +3,30 @@
 MangaUpdates などから調べた結果とは別のファイルに保存し、調べ直しても消えないようにする。
 """
 
-import json
-import os
-import threading
-
-EDITS_FILE = "series_edits.json"
-edits_lock = threading.Lock()
+import cloud_store
 
 
-def read():
-    try:
-        with open(EDITS_FILE, "r", encoding="utf-8") as f:
-            return [
-                {"asins": e["asins"], "status": e["status"], "volumes": int(e["volumes"])}
-                for e in json.load(f)
-            ]
-    except FileNotFoundError:
-        return []
+def convert(entry):
+    return {
+        "asins": list(entry["asins"]),
+        "status": entry["status"],
+        "volumes": int(entry["volumes"]),
+    }
+
+
+store = cloud_store.Store(
+    "series_edits.json",
+    "series_edits",
+    convert,
+    # 同じ本が 2 件に入ることはないので、最初の本で区別できる
+    lambda e: min(e["asins"]),
+    lambda a, b: bool(set(a["asins"]) & set(b["asins"])),
+)
 
 
 def load():
     """手動で変えた内容をすべて返す。読めなければ、変えていないものとして扱う"""
-    try:
-        return read()
-    except (OSError, ValueError, TypeError, KeyError) as e:
-        print("手動で変えた内容を読み込めませんでした:", type(e).__name__, e)
-        return []
+    return store.load()
 
 
 def find(asins, edits=None):
@@ -43,21 +41,16 @@ def save(asins, status, volumes):
 
     保存できなければ RuntimeError を起こす。
     """
-    with edits_lock:
-        try:
-            # 読めないファイルを上書きすると、ほかのシリーズの内容まで消えてしまう
-            edits = [e for e in read() if not set(e["asins"]) & set(asins)]
-            if status or volumes:
-                edits.append(
-                    {"asins": sorted(set(asins)), "status": status, "volumes": volumes}
-                )
-            # 書いている途中で終わっても、前の内容が残るようにする
-            with open(EDITS_FILE + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(edits, f, ensure_ascii=False, indent=1)
-            os.replace(EDITS_FILE + ".tmp", EDITS_FILE)
-        except (OSError, ValueError, TypeError, KeyError) as e:
-            print("手動で変えた内容の保存エラー:", type(e).__name__, e)
-            raise RuntimeError("変更を保存できませんでした") from e
+
+    def edit(edits):
+        edits = [e for e in edits if not set(e["asins"]) & set(asins)]
+        if status or volumes:
+            edits.append(
+                {"asins": sorted(set(asins)), "status": status, "volumes": volumes}
+            )
+        return edits
+
+    store.change(edit)
 
 
 def apply_status(entry, edit):

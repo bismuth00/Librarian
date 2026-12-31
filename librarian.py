@@ -5,9 +5,12 @@ import threading
 
 import flet as ft
 
+import added_volumes
 import browser_window
 import camera
+import cloud_store
 import key_focus
+import series_edits
 import util
 from booklog import Booklog
 from cosmos import Cosmos
@@ -20,6 +23,8 @@ def main(page: ft.Page):
     page.window.width = 1200
     page.window.height = 960
     page.update()
+    # ブクログの準備をしている間に、別の PC で変えた内容を読み込んでおく
+    finish_sync = cloud_store.start_sync([series_edits.store, added_volumes.store])
     with util.OpenWaitDialog(page, "初期化中…") as wait:
         tabs = ft.Tabs(
             animation_duration=200,
@@ -37,6 +42,8 @@ def main(page: ft.Page):
                 ),
             ],
         )
+        wait.status("手入力のデータを確認中")
+        synced = finish_sync()
         page.add(tabs)
 
         def get_view():
@@ -78,6 +85,11 @@ def main(page: ft.Page):
         for control in [tabs, *groups]:
             control.on_change = on_change
         util.window_on_top(page)
+    if not synced:
+        util.open_error_dialog(
+            page,
+            "手入力のデータを Firestore から読み込めませんでした。この PC にある内容を表示します",
+        )
 
 
 ft.app(target=main)

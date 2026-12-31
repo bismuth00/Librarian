@@ -12,9 +12,11 @@ status_cache.json
 volumes_cache.json
 book_volumes.json
 added_volumes.json
-added_volumes.json.tmp
+added_volumes.json.*
 series_edits.json
-series_edits.json.tmp
+series_edits.json.*
+cloud_state.json
+cloud_state.json.tmp
 shelf_cache.json
 shelf_cache.json.tmp
 manga.db

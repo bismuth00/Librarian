@@ -3,54 +3,36 @@
 漫画のデータにも国会図書館サーチにも登録のない巻があるため。ブクログの登録は変えない。
 """
 
-import json
-import os
-import threading
-
+import cloud_store
 import manga_status
 
-FILE = "added_volumes.json"
-lock = threading.Lock()
+
+def convert(entry):
+    return {
+        "asins": list(entry["asins"]),
+        "asin": entry["asin"],
+        "title": entry["title"],
+        "number": int(entry["number"]),
+    }
 
 
-def read():
-    try:
-        with open(FILE, "r", encoding="utf-8") as f:
-            return [
-                {
-                    "asins": list(e["asins"]),
-                    "asin": e["asin"],
-                    "title": e["title"],
-                    "number": int(e["number"]),
-                }
-                for e in json.load(f)
-            ]
-    except FileNotFoundError:
-        return []
+store = cloud_store.Store(
+    "added_volumes.json",
+    "added_volumes",
+    convert,
+    lambda e: e["asin"],
+    lambda a, b: a["asin"] == b["asin"],
+)
 
 
 def load():
     """手で加えた巻をすべて返す。読めなければ、加えていないものとして扱う"""
-    try:
-        return read()
-    except (OSError, ValueError, TypeError, KeyError) as e:
-        print("手で加えた巻を読み込めませんでした:", type(e).__name__, e)
-        return []
+    return store.load()
 
 
 def change(asin, *entries):
     """ASIN の巻を除いて、entries を加える。保存できなければ RuntimeError を起こす"""
-    with lock:
-        try:
-            # 読めないファイルを上書きすると、ほかの巻まで消えてしまう
-            saved = [e for e in read() if e["asin"] != asin] + list(entries)
-            # 書いている途中で終わっても、前の内容が残るようにする
-            with open(FILE + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(saved, f, ensure_ascii=False, indent=1)
-            os.replace(FILE + ".tmp", FILE)
-        except (OSError, ValueError, TypeError, KeyError) as e:
-            print("手で加えた巻の保存エラー:", type(e).__name__, e)
-            raise RuntimeError("変更を保存できませんでした") from e
+    store.change(lambda saved: [e for e in saved if e["asin"] != asin] + list(entries))
 
 
 def add(asins, asin, title, number):
