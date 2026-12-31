@@ -6,6 +6,7 @@ import manga_status
 import series
 import shelf_series
 import util
+import volumes
 
 UNREGISTERED = util.UNREGISTERED
 CHUNK = 24
@@ -149,6 +150,7 @@ class BooklogSeries(ft.Column):
             shelf,
             add_owned,
             same_series,
+            group,
         ):
             """足りない巻を裏で調べ、見つかったら表に加える。number は表示した結果の番号
 
@@ -179,6 +181,13 @@ class BooklogSeries(ft.Column):
                 except Exception as e:
                     print("足りない巻の検索エラー:", type(e).__name__, e)
                     found, note = shown, "足りない巻は調べられませんでした"
+                else:
+                    # 「シリーズ情報」にも、見つかった巻数を表示できるようにする
+                    volumes.save(
+                        same_series + [b["asin"] for b in found],
+                        volumes.count(found, group),
+                        complete=not note,
+                    )
                 # 国会図書館サーチでも見つからない本は、本棚の本だけを表示する
                 found = found or shown
                 owned = {b["asin"]: b for b in shelf}
@@ -307,6 +316,7 @@ class BooklogSeries(ft.Column):
                             shelf,
                             add_owned,
                             same_series,
+                            group,
                         )
                     self.text.value = ""
                 except Exception as e:
