@@ -18,6 +18,7 @@ from contextlib import closing
 
 import requests
 import series
+import util
 
 FILE_NAME = "metadata101_json.zip"
 LATEST_URL = (
@@ -560,6 +561,62 @@ def choose_volume(seed, books, found):
     )
 
 
+def guess_asins(number, books):
+    """前後の巻の ISBN が続き番号になっているとき、その間や隣の番号を number の巻の候補として返す"""
+    # ISBN の最後の 1 桁は、ほかの桁から計算したもの
+    known = {b["number"]: int(b["asin"][:9]) for b in books if has_digit(b)}
+    found = set()
+    for first, second in ((-1, 1), (1, 2), (-1, -2)):
+        a, b = known.get(number + first), known.get(number + second)
+        if a and b and b - a == second - first:
+            found.add(series.to_asin(util.isbn_to_asin("978{:09}0".format(a - first))))
+    return sorted(found)
+
+
+def is_registered_as(asin, seed):
+    """openBD に、ASIN の本が seed と同じ題名と出版社で登録されているかどうかを返す"""
+    book = series.load_openbd(asin)
+    if not book:
+        return False
+    names = series.split_openbd_title(book)
+    keys = {series.normalize(drop_wave_subtitle(t)) for t in names}
+    return (
+        bool(keys & series.title_keys(drop_wave_subtitle(seed["title"])))
+        and series.normalize(book["summary"]["publisher"]) == seed["publisher"]
+    )
+
+
+def number_books(seed, books, unnumbered):
+    """国会図書館サーチに ISBN のない登録しかない巻の ISBN を、前後の巻から推定する
+
+    番号が続いているとは限らないので、openBD で同じ題名と出版社の本だと確かめられたものだけを返す。
+    """
+    added = []
+    checked = set()
+    rest = list(unnumbered)
+    while rest:
+        for book in rest:
+            for asin in guess_asins(book["number"], books + added):
+                if asin in checked:
+                    continue
+                checked.add(asin)
+                # データにある本は、別の巻や別の作品
+                with connect() as db:
+                    if select(db, "asin = ?", asin):
+                        continue
+                if is_registered_as(asin, seed):
+                    added.append({**book, "asin": asin})
+                    break
+            else:
+                continue
+            # 見つかった巻から、その隣の巻も推定できるようになる
+            rest = [b for b in rest if b is not book]
+            break
+        else:
+            break
+    return added
+
+
 def search_following(asin, books, status):
     """データにまだない新刊を、最後の次の巻から順に調べる。戻り値は(本のリスト, 失敗したか)"""
     seed = next((b for b in books if b["asin"] == asin), None)
@@ -584,6 +641,7 @@ def search_following(asin, books, status):
         except Exception as e:
             print("{}巻を検索できませんでした:".format(number), type(e).__name__, e)
             return added, True
+        found = [b for b in found if b["asin"]]
         # 同じ題名でデータにある本は、別の版などと判断して除いたもの
         with connect() as db:
             found = [
@@ -608,6 +666,7 @@ def search_missing(asin, books, status):
         return [], False
     title = series.split_title(seed["title"])[0][0]
     added = []
+    unnumbered = []
     # 抜けが多いときは、データへの登録が遅れていることの多い新しい巻を優先する
     for number in missing_volumes(books)[-MAX_VOLUME_SEARCHES:]:
         if not series.is_volume_saved(title, number):
@@ -617,9 +676,23 @@ def search_missing(asin, books, status):
         except Exception as e:
             print("{}巻を検索できませんでした:".format(number), type(e).__name__, e)
             return added, True
-        book = choose_volume(seed, books, found)
+        book = choose_volume(seed, books, [b for b in found if b["asin"]])
         if book:
             added.append(book)
+            continue
+        # 題名の同じ別の版と間違えないよう、レーベルも同じものに限る
+        book = choose_volume(
+            seed,
+            books,
+            [b for b in found if not b["asin"] and b["label"] == seed["label"]],
+        )
+        if book:
+            unnumbered.append(book)
+    try:
+        added += number_books(seed, books + added, unnumbered)
+    except Exception as e:
+        print("ISBNのない巻を確かめられませんでした:", type(e).__name__, e)
+        return added, True
     return added, False
 
 

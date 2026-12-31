@@ -123,7 +123,8 @@ def request(params):
     return response
 
 
-def search(**params):
+def search(keep_unnumbered=False, **params):
+    """keep_unnumbered が True なら、ISBN のない登録も、asin を空にして返す"""
     response = request(params)
     books = []
     for item in ET.fromstring(response.content).iter("item"):
@@ -132,8 +133,9 @@ def search(**params):
             for e in item.findall(DC + "identifier")
             if any("ISBN" in v for v in e.attrib.values())
         ]
-        asin = next((a for a in asins if a), None)
-        if not asin:
+        asin = next((a for a in asins if a), "")
+        # asins があるのに asin がなければ、外国の本
+        if not asin and (asins or not keep_unnumbered):
             continue
         title = (item.findtext(DC + "title") or "").strip()
         volume = (item.findtext(DCNDL + "volume") or "").strip()
@@ -267,7 +269,7 @@ def search_title(title, creator, asin):
 
 
 def volume_key(title, number):
-    return "巻:{}/{}".format(normalize(title), number)
+    return "巻v2:{}/{}".format(normalize(title), number)
 
 
 def is_volume_saved(title, number):
@@ -276,12 +278,20 @@ def is_volume_saved(title, number):
 
 
 def search_volume(title, number):
-    """題名と巻で検索する。関連本が多くて search_title の件数の上限に入らない巻も見つかる"""
+    """題名と巻で検索する。関連本が多くて search_title の件数の上限に入らない巻も見つかる
+
+    古い本には ISBN のない登録もあり、その asin は空になる。
+    """
     key = volume_key(title, number)
     cached = load_cache().get(key)
     if cached:
         return cached["books"]
-    books = search(title="{} {}".format(title, number), mediatype="books", cnt=50)
+    books = search(
+        keep_unnumbered=True,
+        title="{} {}".format(title, number),
+        mediatype="books",
+        cnt=50,
+    )
     books = [b for b in books if b["number"] == number]
     # 見つからない巻を毎回調べ直さないよう、空の結果も保存する
     save_cache(key, books)
@@ -366,22 +376,33 @@ def find_candidates(name):
     return []
 
 
+def load_openbd(asin):
+    """openBD の書誌データを返す。登録がなければ None を返す"""
+    response = requests.get(OPENBD_URL, params={"isbn": asin}, timeout=10)
+    response.raise_for_status()
+    return response.json()[0]
+
+
 def guess_title(asin):
     """openBD から題名と作者を調べる。分からなければ None を返す
 
     国会図書館サーチを ISBN で引くと数秒から数十秒かかるが、openBD はすぐに返る。
     """
     try:
-        response = requests.get(OPENBD_URL, params={"isbn": asin}, timeout=10)
-        response.raise_for_status()
-        book = response.json()[0]
+        book = load_openbd(asin)
         if not book:
             return None
-        title = unicodedata.normalize("NFKC", book["summary"]["title"])
         contributors = book["onix"]["DescriptiveDetail"].get("Contributor") or []
         creator = contributors[0]["PersonName"]["content"] if contributors else ""
+        names = split_openbd_title(book)
     except (requests.RequestException, ValueError, KeyError, IndexError, TypeError):
         return None
+    return (names[0], creator_name(creator)) if names else None
+
+
+def split_openbd_title(book):
+    """openBD の題名から巻を除き、別名を含む題名のリストにする"""
+    title = unicodedata.normalize("NFKC", book["summary"]["title"])
     title = re.sub(
         r"[\s.]+(第|巻|vol(ume)?\.?)?\s*([0-9]{1,3}|[一二三四五六七八九十百]+|[上中下前後])"
         r"\s*巻?(\s*\(.*)?$",
@@ -389,8 +410,7 @@ def guess_title(asin):
         title,
         flags=re.IGNORECASE,
     )
-    names = split_title(split_volume(title)[0])[0]
-    return (names[0], creator_name(creator)) if names else None
+    return split_title(split_volume(title)[0])[0]
 
 
 def prefer_owned(selected, books, owned):
