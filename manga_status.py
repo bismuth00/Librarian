@@ -1,5 +1,7 @@
 """MangaUpdates を使って、漫画が完結しているかどうかを調べる
 
+「完結」と「未完」は、連載の終わり方ではなく、物語が終わりまで描かれたかどうかで分ける。
+
 利用条件: https://api.mangaupdates.com/ 。アプリ名と連絡方法を User-Agent に入れる、
 結果を保存して使い回す、間隔を空けて問い合わせる、表示するときに出典を示す、の 4 つを守る。
 """
@@ -25,11 +27,11 @@ DAY = 24 * 60 * 60
 COMPLETE = "完結"
 ONGOING = "連載中"
 HIATUS = "休載"
-CANCELLED = "打ち切り"
+UNFINISHED = "未完"
 UNKNOWN = "不明"
-ALL_STATUSES = [ONGOING, HIATUS, COMPLETE, CANCELLED, UNKNOWN]
-# 保存した結果を使い回す秒数。完結した作品は、めったに変わらない
-CACHE_SECONDS = {COMPLETE: 180 * DAY, CANCELLED: 180 * DAY}
+ALL_STATUSES = [ONGOING, HIATUS, COMPLETE, UNFINISHED, UNKNOWN]
+# 保存した結果を使い回す秒数。終わった作品は、めったに変わらない
+CACHE_SECONDS = {COMPLETE: 180 * DAY, UNFINISHED: 180 * DAY}
 DEFAULT_CACHE_SECONDS = 30 * DAY
 
 # 問い合わせの間隔の秒数
@@ -47,12 +49,20 @@ EDITION = re.compile(
 # 状態の欄のうち、文庫版などの別の版について書かれた行
 EDITION_LINE = re.compile(r"\w+ban\b|edition|omnibus|re-?release", re.IGNORECASE)
 # 欄の中に続いているものがあれば、終わったものより優先する
+# 「Cancelled」だけでは、物語が終わりまで描かれたか分からないので、UNKNOWN にする
 STATUSES = [
     (r"ongoing", ONGOING),
     (r"hiatus", HIATUS),
-    (r"cancel|discontinued|dropped|axed", CANCELLED),
-    (r"complete", COMPLETE),
+    # 「Complete/Discontinued due to mangaka's death」のような欄もあるので、完結より先に調べる
+    (r"\bdeath\b|\bdied\b", UNFINISHED),
+    (r"\bcomplete", COMPLETE),
+    (r"\bincomplete|discontinued", UNFINISHED),
 ]
+# 欄の書き方だけでは正しく分けられない作品の状態。キーは、作品のページの URL にある番号
+CORRECTIONS = {
+    "mx66vsy": COMPLETE,  # サツドウ「Cancelled - Author's death」
+    "idemrsd": COMPLETE,  # Void: No. Nine -9番目のウツロ-「Cancelled」
+}
 
 # 問い合わせを 1 つずつにするためのロックと、ファイルを書き換えるためのロック
 request_lock = threading.Lock()
@@ -99,6 +109,12 @@ def parse_status(text):
         if any(re.search(pattern, line, re.IGNORECASE) for line in lines):
             return status
     return UNKNOWN
+
+
+def get_status(details):
+    """作品の詳しい情報から、画面に表示する状態を決める"""
+    m = re.search(r"/series/(\w+)", details.get("url") or "")
+    return CORRECTIONS.get(m and m[1]) or parse_status(details.get("status"))
 
 
 def parse_volumes(text):
@@ -160,7 +176,7 @@ def search(titles, creators):
             if same is False:
                 continue
             entry = {
-                "status": parse_status(details.get("status")),
+                "status": get_status(details),
                 "volumes": parse_volumes(details.get("status")),
                 "title": details.get("title") or "",
                 "url": details.get("url") or "",
