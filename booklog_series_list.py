@@ -39,7 +39,7 @@ class BooklogSeriesList(ft.Column):
         )
         self.table.labels[1].value = "シリーズ名"
         self.table.labels[3].tooltip = (
-            "出版されている巻数です。「〜」は、それより多いかもしれないものです"
+            "出版されている巻数です。「〜30」は30巻まで確認できたもので、さらに出ているかもしれません"
         )
         self.table.labels[4].tooltip = "シリーズ検索をしたシリーズだけに表示します"
         self.source = util.SourceLink(
