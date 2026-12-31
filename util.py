@@ -1,4 +1,3 @@
-import atexit
 import time
 import re
 import os
@@ -6,7 +5,6 @@ import json
 import unicodedata
 import requests
 from returns.result import Failure, Success
-from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.select import Select
 import flet as ft
@@ -30,17 +28,11 @@ MOVED_STATE_DICT = {
     STATE_KEEP_KEY: STATE_KEEP_VALUE,
 }
 
+LOGIN_SECONDS = 10  # 自動でのログインがこの秒数で終わらなければ、ブラウザを表示する
 
-def login_booklog(config):
-    options = webdriver.ChromeOptions()
-    options.set_capability("pageLoadStrategy", "eager")
-    # options.add_argument("--headless")
-    # options.add_argument("--window-size=1200x1000")
 
-    driver = webdriver.Chrome(options=options)
-    # 終了時に必ず閉じる。カメラのスレッドが画面を参照したままだと、自動では閉じない
-    atexit.register(driver.quit)
-    driver.implicitly_wait(0)
+def login_booklog(config, browser, wait):
+    driver = browser.driver
 
     # 未ログインだとログイン画面に転送されるページで、ログイン状態を判定する
     home_url = "https://booklog.jp/home"
@@ -76,14 +68,22 @@ def login_booklog(config):
         time.sleep(0.1)
         button.click()  # <- これだけだと不正検知に引っ掛かるので上の行でイベントを発火させる
 
+        limit = time.monotonic() + LOGIN_SECONDS
+        shown = False
         while driver.current_url.startswith(login_url):
+            if not shown and time.monotonic() > limit:
+                # 追加の確認などで自動では進めないときは、手で操作してもらう
+                shown = True
+                browser.show()
+                wait.status("表示されたブラウザで、ブクログにログインしてください")
             time.sleep(1)
+        if shown:
+            browser.hide()
+            wait.status("ブクログにログイン中")
 
         driver.get("https://booklog.jp/users/{}".format(config["username"]))
         with open("cookies.json", "w", encoding="utf-8") as f:
             json.dump(driver.get_cookies(), f, ensure_ascii=False, indent=2)
-
-    return driver
 
 
 def verify_asin(asin):
