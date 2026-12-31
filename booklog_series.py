@@ -52,26 +52,20 @@ class BooklogSeries(ft.Column):
             border_radius=8,
             visible=False,
         )
-        # シリーズが完結しているかどうか。押すと、出典のページを開く
-        self.status = ft.TextButton(visible=False)
+        # シリーズが完結しているかどうかと、その出典
+        self.status = ft.Text(theme_style=ft.TextThemeStyle.TITLE_MEDIUM, visible=False)
+        self.source = util.SourceLink(
+            manga_status.SOURCE_NOTE, manga_status.SOURCE_URL
+        )
 
         def show_status(entry):
             """完結しているかどうかを表示する。entry は manga_status の結果。None なら隠す"""
-            self.status.visible = entry is not None
+            self.status.visible = self.source.visible = entry is not None
             if entry is None:
                 return
-            url = entry["url"]
-            if url:
-                text = "{} (出典: {})".format(entry["status"], manga_status.SOURCE)
-            else:
-                text = "完結しているかどうかは不明 ({}で見つかりません)".format(
-                    manga_status.SOURCE
-                )
-            self.status.text = text
-            self.status.icon = ft.Icons.OPEN_IN_NEW if url else None
-            self.status.tooltip = entry["title"] or None
-            self.status.disabled = not url
-            self.status.on_click = lambda _: self.page.launch_url(url)
+            self.status.value = "状態: " + entry["status"]
+            # 作品が見つかっていれば、その作品のページを開く
+            self.source.url = entry["url"] or manga_status.SOURCE_URL
 
         def check_status(number, asins, titles, creators):
             """完結しているかどうかを裏で調べて表示する。number は表示した結果の番号"""
@@ -396,5 +390,6 @@ class BooklogSeries(ft.Column):
                 ft.Row([self.summary, self.status], spacing=16, wrap=True),
                 self.banner,
                 scroller,
+                self.source,
             ]
         )

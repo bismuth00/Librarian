@@ -17,6 +17,8 @@ import series
 API_URL = "https://api.mangaupdates.com/v1"
 HEADERS = {"User-Agent": "Librarian/1.0 (+https://github.com/bismuth00/Librarian)"}
 SOURCE = "MangaUpdates"
+SOURCE_URL = "https://www.mangaupdates.com/"
+SOURCE_NOTE = "状態の出典: " + SOURCE
 CACHE_FILE = "status_cache.json"
 DAY = 24 * 60 * 60
 
