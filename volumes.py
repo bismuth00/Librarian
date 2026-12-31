@@ -65,7 +65,7 @@ def describe(volumes, edition, entry):
     if not volumes:
         return ""
     others = (entry or {}).get("volumes") or []
-    finished = entry and entry["status"] in (manga_status.COMPLETE, manga_status.CANCELLED)
+    finished = entry and entry["status"] in (manga_status.COMPLETE, manga_status.UNFINISHED)
     if finished and volumes in others:
         return str(volumes)
     # MangaUpdates には、PCのデータにまだない新しい巻が載っていることがある
