@@ -463,7 +463,7 @@ class BookColumns:
         "asin": 116,
         "category": 120,
         "count": 48,
-        "volumes": 48,
+        "volumes": 64,
         "categories": 168,
         "tags": 120,
         "state": 152,
