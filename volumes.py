@@ -62,38 +62,61 @@ def find(group, shelf_asins):
     return count(books, group), any(EDITION.search(n) for n in names)
 
 
-def split_shelf(shelf, known):
-    """本棚の本を、シリーズと単巻に分ける。(シリーズのリスト, 単巻の本のリスト) を返す
+def group_shelf(shelf, known):
+    """本棚の本を、shelf_series.group_books の形にまとめ、find の結果と、単巻かどうかを加える"""
+    shelf_asins = {b["asin"] for b in shelf}
+    items = shelf_series.group_books(shelf_series.group_shelf(shelf, known))
+    for item in items:
+        item["volumes"], item["edition"] = find(item["group"], shelf_asins)
+    mark_singles(items)
+    return items
+
+
+def load_saved():
+    """collect に渡す、保存した状態と巻数、手動で変えた内容をまとめて読む"""
+    return (
+        manga_status.load_cache(),
+        load_cache(),
+        series_edits.load(),
+        added_volumes.load(),
+    )
+
+
+def collect(item, loaded):
+    """describe に渡す (巻数, 別の版かどうか, 状態, 手動で変えた内容) を返す"""
+    asins = item["asins"]
+    cache, saved, edits, added = loaded
+    last = max(
+        item["volumes"] or 0, find_saved(asins, saved), added_volumes.last(asins, added)
+    )
+    return (
+        last,
+        item["edition"],
+        manga_status.find_saved(asins, cache),
+        series_edits.find(asins, edits),
+    )
+
+
+def is_single(item, volumes, edition, entry, edit):
+    """「シリーズ一覧」ではなく「単巻一覧」に出す、1冊で終わる本かどうかを返す
 
     1冊しか持っていなくても、書名に巻があるか、2巻以上出ていれば、シリーズとみなす。
-    シリーズは shelf_series.group_books の形に、find の結果を加えたもの。
+    ただし、1巻だけで完結していれば単巻とする。volumes から後ろは collect の結果。
     """
-    shelf_asins = {b["asin"] for b in shelf}
-    cache = manga_status.load_cache()
-    saved = load_cache()
-    edits = series_edits.load()
-    added = added_volumes.load()
-    found = []
-    singles = []
-    for item in shelf_series.group_books(shelf_series.group_shelf(shelf, known)):
-        asins = item["asins"]
-        item["volumes"], item["edition"] = find(item["group"], shelf_asins)
-        if item["count"] == 1:
-            book = item["group"][0]["book"]
-            last = max(
-                item["volumes"] or 0,
-                find_saved(asins, saved),
-                added_volumes.last(asins, added),
-            )
-            entry = manga_status.find_saved(asins, cache)
-            edit = series_edits.find(asins, edits)
-            last, _ = describe(last, item["edition"], entry, edit)
-            if last < 2 and shelf_series.split_title(book["title"])[1] is None:
-                singles.append(book)
-                continue
-        found.append(item)
-    singles.sort(key=lambda b: (*shelf_series.title_order(b["title"]), b["asin"]))
-    return found, singles
+    count, _ = describe(volumes, edition, entry, edit)
+    group = item["group"]
+    title = group[0]["book"]["title"]
+    if len(group) == 1 and count < 2 and shelf_series.split_title(title)[1] is None:
+        return True
+    status = series_edits.apply_status(entry, edit)
+    return count == 1 and bool(status) and status["status"] == manga_status.COMPLETE
+
+
+def mark_singles(items):
+    """items のそれぞれが単巻かどうかを、今の保存した内容で決め直す"""
+    loaded = load_saved()
+    for item in items:
+        item["single"] = is_single(item, *collect(item, loaded))
 
 
 def describe(volumes, edition, entry, edit=None):
