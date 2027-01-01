@@ -6,7 +6,6 @@
 結果を保存して使い回す、間隔を空けて問い合わせる、表示するときに出典を示す、の 4 つを守る。
 """
 
-import json
 import re
 import threading
 import time
@@ -22,7 +21,6 @@ HEADERS = {"User-Agent": "Librarian/1.0 (+https://github.com/bismuth00/Librarian
 SOURCE = "MangaUpdates"
 SOURCE_URL = "https://www.mangaupdates.com/"
 SOURCE_NOTE = "状態の出典: " + SOURCE
-CACHE_FILE = "status_cache.json"
 DAY = 24 * 60 * 60
 
 COMPLETE = "完結"
@@ -60,11 +58,8 @@ STATUSES = [
     (r"\bincomplete|discontinued", UNFINISHED),
 ]
 
-# 問い合わせを 1 つずつにするためのロックと、ファイルを書き換えるためのロック
+# 問い合わせを 1 つずつにするためのロック
 request_lock = threading.Lock()
-cache_lock = threading.RLock()
-# Firestore とのやりとりを 1 つずつにするためのロック
-sync_lock = threading.Lock()
 next_request = 0
 
 
@@ -193,16 +188,6 @@ def search(titles, creators):
     return {"status": UNKNOWN, "title": "", "url": ""}
 
 
-def load_cache():
-    try:
-        # 読んでいる間は、ファイルを置き換えられない
-        with cache_lock, open(CACHE_FILE, "r", encoding="utf-8") as f:
-            cache = json.load(f)
-        return [e for e in cache if e["asins"] and e["status"] and e["time"]]
-    except (OSError, ValueError, TypeError, KeyError):
-        return []
-
-
 def is_same_series(asins, others):
     """半分より多くの本が重なっていれば、同じシリーズとみなす
 
@@ -212,61 +197,29 @@ def is_same_series(asins, others):
     return len(asins & others) * 2 > min(len(asins), len(others))
 
 
+store = cloud_store.SharedCache(
+    "status_cache.json",
+    "status_cache",
+    8,
+    lambda data: [e for e in data if e["asins"] and e["status"] and e["time"]],
+    lambda e: e["asins"],
+    # 調べた日時の新しいほうを使う
+    lambda e: e["time"],
+    lambda a, b: is_same_series(a["asins"], b["asins"]),
+)
+
+
+def load_cache():
+    return store.load()
+
+
 def save_cache(asins, entry):
     """asins のシリーズの状態を保存する。同じシリーズの古い結果は置き換える"""
-    with cache_lock:
-        cache = [e for e in load_cache() if not is_same_series(e["asins"], asins)]
-        cache.append({**entry, "asins": sorted(set(asins)), "time": time.time()})
-        try:
-            cloud_store.write_json(CACHE_FILE, cache)
-        except OSError as e:
-            print("完結の情報を保存できませんでした:", e)
-
-
-def merge_caches(*caches):
-    """保存した結果を合わせる。同じシリーズの結果は、調べた日時の新しいほうを残す"""
-    merged = []
-    # 同じシリーズなら同じ本があるので、本ごとに探せば、すべての組を比べずに済む
-    by_asin = {}
-    for entry in sorted(
-        (e for cache in caches for e in cache),
-        key=lambda e: (-e["time"], min(e["asins"])),
-    ):
-        others = [o for a in entry["asins"] for o in by_asin.get(a, [])]
-        if any(is_same_series(entry["asins"], o["asins"]) for o in others):
-            continue
-        merged.append(entry)
-        for asin in entry["asins"]:
-            by_asin.setdefault(asin, []).append(entry)
-    return sorted(merged, key=lambda e: (min(e["asins"]), e["time"]))
-
-
-def sync():
-    """調べた結果を、Firestore を通して別の PC と合わせる
-
-    つながらなければ何もしない。PC に保存してあるので、次に呼んだときに合わせられる。
-    """
-
-    def merge(found):
-        # 通信している間に調べた結果も残すよう、ここで読み直す
-        with cache_lock:
-            saved = load_cache()
-            merged = merge_caches(found, saved)
-            if merged != saved:
-                cloud_store.write_json(CACHE_FILE, merged)
-            return merged
-
-    with sync_lock:
-        try:
-            cloud_store.exchange_cache("status_cache", lambda e: min(e["asins"]), merge)
-        except Exception as e:
-            print("完結の情報を Firestore と合わせられませんでした:", type(e).__name__, e)
-
-
-def start_sync():
-    """裏で sync を呼ぶ。つながらないときも、画面を待たせない"""
-    if cloud_store.is_enabled():
-        threading.Thread(target=sync, daemon=True).start()
+    store.put(
+        {**entry, "asins": sorted(set(asins)), "time": time.time()},
+        lambda e: is_same_series(e["asins"], asins),
+    )
+    store.start_sync()
 
 
 def find_saved(asins, cache=None):
@@ -295,5 +248,4 @@ def find_status(asins, titles, creators):
             print("完結の情報を調べられませんでした:", type(e).__name__, e)
             return saved
         save_cache(asins, entry)
-        start_sync()
         return entry

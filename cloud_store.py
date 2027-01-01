@@ -17,8 +17,6 @@ STATE_FILE = "cloud_state.json"
 TIMEOUT = 10
 # 起動したときに、読み込みが終わるのを待つ秒数の上限
 SYNC_SECONDS = 20
-# 件数の多いキャッシュを、いくつの文書にまとめて保存するか
-CACHE_DOCUMENTS = 8
 client_lock = threading.Lock()
 state_lock = threading.Lock()
 client = None
@@ -149,30 +147,108 @@ class Store:
                 write_json(STATE_FILE, state)
 
 
-def exchange_cache(collection, get_id, merge):
-    """調べ直せるキャッシュを、Firestore と PC で同じ内容にする。できなければ例外を起こす
+class SharedCache:
+    """調べ直せるキャッシュ 1 種類。PC のファイルに保存し、Firestore を通して別の PC と合わせる
 
-    merge は、Firestore の内容を受け取って PC の内容と合わせ、PC に保存して返す関数。
-    件数が多いので、読み書きの回数を抑えるために、いくつかの文書にまとめて保存する。
+    読み書きの回数を抑えるために、documents 個の文書にまとめて Firestore に保存する。
+    read は、読み込んだ内容を 1 件ずつのリストにする関数。形が違えば例外を起こす。
+    get_asins は 1 件の本の ASIN を返す関数。is_same は、同じ本がある 2 件が同じものを
+    指すかどうかを返す関数。同じものが PC ごとに違えば、rank の大きいほうを使う。
     """
-    db = get_client()
-    collection = db.collection(collection)
-    docs = {
-        d.id: d.to_dict()["entries"]
-        for d in collection.stream(retry=None, timeout=TIMEOUT)
-    }
-    new = {str(i): [] for i in range(CACHE_DOCUMENTS)}
-    for entry in merge([e for entries in docs.values() for e in entries]):
-        # 同じ 1 件は、どの PC でも同じ文書に入れる
-        new[str(zlib.crc32(get_id(entry).encode()) % CACHE_DOCUMENTS)].append(entry)
-    batch = db.batch()
-    for key in docs.keys() - new.keys():
-        batch.delete(collection.document(key))
-    for key, entries in new.items():
-        if docs.get(key, []) != entries:
-            batch.set(collection.document(key), {"entries": entries})
-    if len(batch):
-        batch.commit(retry=None, timeout=TIMEOUT)
+
+    def __init__(
+        self, file, collection, documents, read, get_asins, rank, is_same=lambda a, b: True
+    ):
+        self.file = file
+        self.collection = collection
+        self.documents = documents
+        self.read = read
+        self.get_asins = get_asins
+        self.rank = rank
+        self.is_same = is_same
+        # 読んでいる間はファイルを置き換えられないので、読むときにも使う
+        self.lock = threading.RLock()
+        # Firestore とのやりとりを 1 つずつにするためのロック
+        self.sync_lock = threading.Lock()
+
+    def load(self):
+        try:
+            with self.lock, open(self.file, "r", encoding="utf-8") as f:
+                return self.read(json.load(f))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            return []
+
+    def put(self, entry, replaces):
+        """replaces が True を返すものを除いて、entry を PC のファイルに保存する"""
+        with self.lock:
+            entries = [e for e in self.load() if not replaces(e)] + [entry]
+            try:
+                write_json(self.file, entries)
+            except OSError as e:
+                print(self.file, "を保存できませんでした:", e)
+
+    def merge(self, *caches):
+        merged = []
+        # 同じものなら同じ本があるので、本ごとに探せば、すべての組を比べずに済む
+        by_asin = {}
+        for entry in sorted(
+            (e for cache in caches for e in cache),
+            key=lambda e: (self.rank(e), sorted(self.get_asins(e))),
+            reverse=True,
+        ):
+            asins = self.get_asins(entry)
+            others = [o for a in asins for o in by_asin.get(a, [])]
+            if any(self.is_same(entry, o) for o in others):
+                continue
+            merged.append(entry)
+            for asin in asins:
+                by_asin.setdefault(asin, []).append(entry)
+        return sorted(merged, key=lambda e: sorted(self.get_asins(e)))
+
+    def sync(self):
+        """別の PC と合わせる
+
+        つながらなければ何もしない。PC に保存してあるので、次に呼んだときに合わせられる。
+        """
+        with self.sync_lock:
+            try:
+                self.exchange()
+            except Exception as e:
+                print(self.file, "を Firestore と合わせられませんでした:", type(e).__name__, e)
+
+    def exchange(self):
+        db = get_client()
+        collection = db.collection(self.collection)
+        docs = {
+            d.id: d.to_dict()["entries"]
+            for d in collection.stream(retry=None, timeout=TIMEOUT)
+        }
+        found = self.read([e for entries in docs.values() for e in entries])
+        # 通信している間に保存した内容も残すよう、ここで読み直す
+        with self.lock:
+            saved = self.load()
+            merged = self.merge(found, saved)
+            if merged != saved:
+                write_json(self.file, merged)
+
+        new = {str(i): [] for i in range(self.documents)}
+        for entry in merged:
+            # 同じ 1 件は、どの PC でも同じ文書に入れる
+            key = zlib.crc32(min(self.get_asins(entry)).encode()) % self.documents
+            new[str(key)].append(entry)
+        batch = db.batch()
+        for key in docs.keys() - new.keys():
+            batch.delete(collection.document(key))
+        for key, entries in new.items():
+            if docs.get(key, []) != entries:
+                batch.set(collection.document(key), {"entries": entries})
+        if len(batch):
+            batch.commit(retry=None, timeout=TIMEOUT)
+
+    def start_sync(self):
+        """裏で sync を呼ぶ。つながらないときも、画面を待たせない"""
+        if is_enabled():
+            threading.Thread(target=self.sync, daemon=True).start()
 
 
 def start_sync(stores):

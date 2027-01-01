@@ -3,14 +3,13 @@
 ブクログの書名には、巻の番号が入っていないことがある。
 """
 
-import json
 import threading
 import time
 
+import cloud_store
 import requests
 import series
 
-CACHE_FILE = "book_volumes.json"
 # 国会図書館サーチにも巻がなかった本を、調べ直すまでの秒数。巻が分かった本は調べ直さない
 RETRY_SECONDS = 90 * 24 * 60 * 60
 # 国会図書館サーチに続けて問い合わせるときに空ける秒数
@@ -18,12 +17,26 @@ INTERVAL = 5
 lookup_lock = threading.Lock()
 
 
+def read(data):
+    # 前は、ASIN をキーにした辞書で保存していた
+    if isinstance(data, dict):
+        data = [{"asin": asin, **e} for asin, e in data.items()]
+    return [e for e in data if e["asin"] and e["time"] and "volume" in e]
+
+
+store = cloud_store.SharedCache(
+    "book_volumes.json",
+    "book_volumes",
+    1,
+    read,
+    lambda e: [e["asin"]],
+    # どちらかの PC で巻が分かっていれば、それを使う
+    lambda e: (bool(e["volume"]), e["time"]),
+)
+
+
 def load_cache():
-    try:
-        with open(CACHE_FILE, "r", encoding="utf-8") as f:
-            return {k: v for k, v in json.load(f).items() if v["time"] and "volume" in v}
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        return {}
+    return {e["asin"]: e for e in store.load()}
 
 
 def fill(entries):
@@ -59,11 +72,14 @@ def lookup(asins):
                 time.sleep(INTERVAL)
             found = [b for b in series.search(isbn=asin, cnt=20) if b["asin"] == asin]
             volume = next((b["volume"] for b in found if b["number"] is not None), "")
-            cache[asin] = {"volume": volume, "time": time.time()}
-            with open(CACHE_FILE, "w", encoding="utf-8") as f:
-                json.dump(cache, f, ensure_ascii=False)
+            store.put(
+                {"asin": asin, "volume": volume, "time": time.time()},
+                lambda e: e["asin"] == asin,
+            )
     except (requests.RequestException, RuntimeError, OSError, SyntaxError) as e:
         # 調べられなかった本は、次に一覧を読み込んだときに調べる
         print("巻を調べられませんでした:", type(e).__name__, e)
     finally:
         lookup_lock.release()
+    if asins:
+        store.start_sync()
