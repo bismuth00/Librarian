@@ -13,6 +13,9 @@ import requests
 import util
 
 API_URL = "https://ndlsearch.ndl.go.jp/api/opensearch"
+# 利用条件で、API を使っていることの表示が求められている: https://ndlsearch.ndl.go.jp/help/api
+SOURCE_NOTE = "国立国会図書館サーチのAPIを利用しています"
+SOURCE_URL = "https://ndlsearch.ndl.go.jp/"
 OPENBD_URL = "https://api.openbd.jp/v1/get"
 CACHE_FILE = "series_cache.json"
 # 保存する内容を変えたら増やす。古い保存内容は使わずに調べ直す
