@@ -1,6 +1,7 @@
 import json
 import os
 import signal
+import sys
 import threading
 
 import flet as ft
@@ -15,16 +16,39 @@ import manga_status
 import series_edits
 import util
 import volumes
+import web
 from booklog import Booklog
 from cosmos import Cosmos
 
+window_page = None  # この PC で開いているウィンドウ
+window_requested = threading.Event()
+
+
+def open_window():
+    """この PC のウィンドウを開く。開いていれば手前に出す。待たずに戻る"""
+    if window_page:
+        threading.Thread(
+            target=util.window_on_top, args=(window_page,), daemon=True
+        ).start()
+    else:
+        window_requested.set()
+
 
 def main(page: ft.Page):
+    global window_page
     with open("config.json", "r", encoding="utf-8") as f:
         config = json.load(f)
     page.title = "蔵書管理"
-    page.window.width = 1200
-    page.window.height = 960
+    if page.web:
+        # 日本語の字形で表示する
+        locale = ft.Locale("ja", "JP")
+        page.locale_configuration = ft.LocaleConfiguration([locale], locale)
+        page.padding = util.NARROW_PADDING
+        web.Reconnect(page)
+    else:
+        window_page = page
+        page.window.width = 1200
+        page.window.height = 960
     page.update()
     # ブクログの準備をしている間に、別の PC で変えた内容を読み込んでおく
     finish_sync = cloud_store.start_sync([series_edits.store, added_volumes.store])
@@ -35,12 +59,14 @@ def main(page: ft.Page):
             animation_duration=200,
             expand=True,
             tabs=[
-                ft.Tab(
+                util.create_tab(
+                    page,
                     text="私物漫画管理",
                     icon=ft.Icons.BOOK,
                     content=Booklog(page, config, wait),
                 ),
-                ft.Tab(
+                util.create_tab(
+                    page,
                     text="会社資料管理",
                     icon=ft.Icons.BUSINESS,
                     content=Cosmos(page),
@@ -50,13 +76,14 @@ def main(page: ft.Page):
         wait.status("手入力のデータを確認中")
         synced = finish_sync()
         page.add(tabs)
+        groups = [tab.content.content for tab in tabs.tabs]
 
         def get_view():
             tab = tabs.tabs[tabs.selected_index].content.content
             return tab.tabs[tab.selected_index].content
 
-        camera_panel = camera.CameraPanel(page, get_view)
-        groups = [tab.content.content for tab in tabs.tabs]
+        # この PC につないだカメラなので、ほかの端末では使わない
+        camera_panel = None if page.web else camera.CameraPanel(page, get_view)
         focus = key_focus.KeyFocus(
             page, [tab.content for group in groups for tab in group.tabs], get_view
         )
@@ -72,7 +99,7 @@ def main(page: ft.Page):
             focus.focus()
             view = get_view()
             # 検索ボタンなど、コードからタブを開いたときは None が渡される
-            if e is None:
+            if e is None and camera_panel:
                 camera_panel.skip_seen(view)
             if opened is not view:
                 # 離れたタブの表示が消えてから指示しておくと、次に開いたときに
@@ -89,7 +116,8 @@ def main(page: ft.Page):
 
         for control in [tabs, *groups]:
             control.on_change = on_change
-        util.window_on_top(page)
+        if not page.web:
+            util.window_on_top(page)
     if not synced:
         util.open_error_dialog(
             page,
@@ -97,10 +125,59 @@ def main(page: ft.Page):
         )
 
 
-ft.app(target=main)
-camera.shutdown()
-# Flet は Ctrl+C を受けると、2 回目で強制終了するように SIGINT の設定を戻す
-if signal.getsignal(signal.SIGINT) is signal.SIG_DFL:
+def interrupt():
+    """Ctrl+C を受けたときに、アプリを終わらせる"""
     browser_window.interrupt()
     # ブラウザがなくなって進めなくなった処理を待たずに、1 回の Ctrl+C で終わらせる
     os._exit(0)
+
+
+def run_window():
+    """ウィンドウを開いて、閉じるまで待つ"""
+    global window_page
+    ft.app(target=main)
+    window_page = None
+    camera.shutdown()
+    # Flet は Ctrl+C を受けると、2 回目で強制終了するように SIGINT の設定を戻す
+    if signal.getsignal(signal.SIGINT) is signal.SIG_DFL:
+        interrupt()
+
+
+def serve():
+    """ウィンドウを出さずに、ほかの端末のブラウザで開けるようにして待つ"""
+    if not web.is_enabled():
+        web.setup()
+    try:
+        port = web.start(main, open_window)
+    except OSError:
+        sys.exit("アプリがもう動いているか、ほかのアプリが同じポートを使っています")
+    print("http://{}:{} で開けます。終わるときは Ctrl+C を押してください".format(web.HOST, port))
+    while True:
+        # Flet が変えたままだと、待っている間の Ctrl+C が効かない
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        try:
+            # Windows では、時間を区切らないと Ctrl+C を受け取れない
+            while not window_requested.wait(0.5):
+                pass
+        except KeyboardInterrupt:
+            interrupt()
+        window_requested.clear()
+        run_window()
+
+
+def start():
+    if "--web" in sys.argv[1:]:
+        serve()
+    if web.is_enabled():
+        # 別に起動すると、ブクログの操作や保存する内容がぶつかる
+        if web.request_window():
+            return
+        try:
+            web.start(main, open_window)
+        except OSError as e:
+            print("ほかの端末のブラウザでは開けません:", e)
+    run_window()
+
+
+if __name__ == "__main__":
+    start()

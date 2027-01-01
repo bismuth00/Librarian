@@ -8,7 +8,7 @@ import util
 class Cosmos(ft.Container):
     def __init__(self, page):
         super().__init__()
-        self.books = cosmos_store.load_books()
+        self.books = cosmos_store.load_shared_books()
         self.page = page
 
     def build(self):
@@ -25,12 +25,14 @@ class Cosmos(ft.Container):
             expand=True,
             is_secondary=True,
             tabs=[
-                ft.Tab(
+                util.create_tab(
+                    self.page,
                     text="書籍情報",
                     icon=ft.Icons.MENU_BOOK,
                     content=CosmosExlibris(self.page, self.books, menu)
                 ),
-                ft.Tab(
+                util.create_tab(
+                    self.page,
                     text="棚卸",
                     icon=ft.Icons.MOVE_DOWN,
                     content=inventory

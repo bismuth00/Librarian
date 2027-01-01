@@ -61,6 +61,10 @@ class KeyFocus:
         self.target = None  # 打ち始めた文字を入れている途中の入力欄
         self.expected = ""  # target に入っているはずの内容
         self.timer = None
+        if page.web:
+            # 打った文字が届くまでに時間がかかり、順番どおりに入れられない
+            self.focus()
+            return
         for view in views:
             view.text.on_focus = self.on_focus
             view.text.on_blur = self.on_blur

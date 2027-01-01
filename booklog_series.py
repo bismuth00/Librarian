@@ -582,7 +582,7 @@ class BooklogSeries(ft.Column):
 
         self.search_books = submit
         self.show_status = show_status
-        self.text = ft.TextField(
+        self.text = util.InputField(
             label="書名 or ISBN or ASIN", on_submit=lambda _: submit()
         )
         scroller = util.ScrollColumn(ft.SelectionArea(self.table))

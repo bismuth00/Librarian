@@ -113,7 +113,7 @@ class BooklogSeriesList(ft.Column):
                 spacing=4,
                 width=cells[3].content.width,
             )
-            return util.BookListRow(cells)
+            return util.BookListRow(cells, self.table)
 
         def edit_series(item):
             """状態と既刊の巻数を、手動で変えるダイアログを開く"""
@@ -416,24 +416,24 @@ class BooklogSeriesList(ft.Column):
 
         self.show = show
         self.refresh = refresh
-        self.text = ft.TextField(
+        self.text = util.InputField(
             label="シリーズ名 or ISBN or ASIN",
             on_change=on_change,
             on_submit=lambda _: show(False),
         )
         self.status = ft.Dropdown(value=STATUS_ALL)
-        self.status_box = ft.Row(col=2)
+        self.status_box = ft.Row(col={"xs": 7, "md": 2})
         update_options()
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 ft.ResponsiveRow(
                     [
-                        ft.Column(col=8, controls=[self.text]),
+                        ft.Column(col={"xs": 12, "md": 8}, controls=[self.text]),
                         self.status_box,
                         ft.FilledButton(
                             "更新",
-                            col=2,
+                            col={"xs": 5, "md": 2},
                             icon=ft.Icons.REFRESH,
                             on_click=lambda _: show(True),
                         ),

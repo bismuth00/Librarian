@@ -96,7 +96,7 @@ class BooklogLocation(ft.Column):
                     self.page, "{}件の変更に失敗しました".format(len(pending))
                 )
 
-        self.text = ft.TextField(
+        self.text = util.InputField(
             label="ISBN or ASIN", multiline=True, min_lines=5, max_lines=5
         )
         self.dropdown = util.create_dropdown_location(self.categories)
@@ -108,10 +108,10 @@ class BooklogLocation(ft.Column):
                 self.text,
                 ft.ResponsiveRow(
                     [
-                        ft.Column(col=10, controls=[self.dropdown]),
+                        ft.Column(col={"xs": 12, "md": 10}, controls=[self.dropdown]),
                         ft.FilledButton(
                             "まとめて変更",
-                            col=2,
+                            col={"xs": 12, "md": 2},
                             icon=ft.Icons.CHANGE_CIRCLE,
                             on_click=lambda _: submit(),
                         ),
@@ -123,12 +123,12 @@ class BooklogLocation(ft.Column):
                     [
                         ft.Text(
                             "変更履歴",
-                            col=11,
+                            col={"xs": 7, "md": 11},
                             theme_style=ft.TextThemeStyle.TITLE_LARGE,
                         ),
                         ft.FilledButton(
                             "クリア",
-                            col=1,
+                            col={"xs": 5, "md": 1},
                             icon=ft.Icons.CLEAR,
                             on_click=lambda _: clear(),
                         ),

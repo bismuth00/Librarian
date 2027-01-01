@@ -1,6 +1,7 @@
 import atexit
 import ctypes
 import subprocess
+import sys
 import threading
 import time
 from ctypes import wintypes
@@ -89,7 +90,11 @@ class BrowserWindow:
         # 隠すまでの間に一瞬見えてしまわないよう、画面の外で起動する
         self.options.add_argument("--window-position=-32000,-32000")
         with STARTING:
-            self.driver = webdriver.Chrome(options=self.options)
+            service = webdriver.ChromeService()
+            if sys.stdout is None:
+                # アプリにコンソールがないと、ChromeDriver のコンソールが開いてしまう
+                service.creation_flags = subprocess.CREATE_NO_WINDOW
+            self.driver = webdriver.Chrome(options=self.options, service=service)
             BROWSERS.append(self)
         # 終了時に必ず閉じる。カメラのスレッドが画面を参照したままだと、自動では閉じない
         atexit.register(self.quit)
@@ -97,8 +102,19 @@ class BrowserWindow:
 
     def quit(self):
         # ChromeDriver がもう終わっていると、quit は応答を待って 16 秒ほど戻ってこない
-        if self.driver.service.process.poll() is None:
+        if self.is_driver_running():
             self.driver.quit()
+
+    def is_driver_running(self):
+        return self.driver.service.process.poll() is None
+
+    def is_responding(self):
+        """ブラウザが閉じられていなければ True を返す"""
+        try:
+            self.driver.current_url
+            return True
+        except WebDriverException:
+            return False
 
     def setup(self):
         self.driver.implicitly_wait(0)
