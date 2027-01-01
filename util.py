@@ -450,6 +450,28 @@ class ScrollColumn(ft.Column):
         )
 
 
+class CellText(ft.Container):
+    """一覧の 1 マスの文字列。文字のない余白では、ツールチップを出さない
+
+    幅を ft.Text に付けると、余白もツールチップの出る範囲に入ってしまう。
+    そこで幅はこの入れ物に付け、中の text は文字の長さに縮める。
+    """
+
+    def __init__(self, value, width):
+        self.text = ft.Text(
+            value, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, tooltip=value
+        )
+        super().__init__(self.text, width=width, alignment=ft.alignment.center_left)
+
+    @property
+    def value(self):
+        return self.text.value
+
+    @value.setter
+    def value(self, value):
+        self.text.value = value
+
+
 class BookColumns:
     """本の一覧の列。書名の列を、ほかの列が使わない幅いっぱいまで広げる
 
@@ -552,13 +574,7 @@ class BookColumns:
             if name == "menu":
                 book["menu"].width = width
                 return book["menu"]
-            return ft.Text(
-                book[name],
-                width=width,
-                max_lines=2,
-                overflow=ft.TextOverflow.ELLIPSIS,
-                tooltip=book[name],
-            )
+            return CellText(book[name], width)
 
         return [ft.DataCell(content(name)) for name in self.names]
 
