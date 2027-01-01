@@ -87,6 +87,8 @@ class IsbnScanner:
     get_view は、開いているタブの中身を返す関数。入力欄は、その text 属性にあるものとする。
     """
 
+    ENTERED = "{} を入力しました"
+
     def __init__(self, page, get_view):
         self.page = page
         self.get_view = get_view
@@ -154,7 +156,7 @@ class IsbnScanner:
 
     def enter(self, view, isbn):
         try:
-            self.set_status("{} を入力しました".format(isbn))
+            self.set_status(self.ENTERED.format(isbn))
             type_isbn(self.page, view.text, isbn)
         except Exception as e:
             if self.is_closed():
