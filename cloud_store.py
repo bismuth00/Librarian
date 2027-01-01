@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import threading
+import zlib
 
 KEY_FILE = "firebase.json"
 # この PC のデータを Firestore に加え終えたものの記録
@@ -16,6 +17,8 @@ STATE_FILE = "cloud_state.json"
 TIMEOUT = 10
 # 起動したときに、読み込みが終わるのを待つ秒数の上限
 SYNC_SECONDS = 20
+# 件数の多いキャッシュを、いくつの文書にまとめて保存するか
+CACHE_DOCUMENTS = 8
 client_lock = threading.Lock()
 state_lock = threading.Lock()
 client = None
@@ -144,6 +147,32 @@ class Store:
                 state = load_state()
                 state.setdefault(db.project, []).append(self.collection)
                 write_json(STATE_FILE, state)
+
+
+def exchange_cache(collection, get_id, merge):
+    """調べ直せるキャッシュを、Firestore と PC で同じ内容にする。できなければ例外を起こす
+
+    merge は、Firestore の内容を受け取って PC の内容と合わせ、PC に保存して返す関数。
+    件数が多いので、読み書きの回数を抑えるために、いくつかの文書にまとめて保存する。
+    """
+    db = get_client()
+    collection = db.collection(collection)
+    docs = {
+        d.id: d.to_dict()["entries"]
+        for d in collection.stream(retry=None, timeout=TIMEOUT)
+    }
+    new = {str(i): [] for i in range(CACHE_DOCUMENTS)}
+    for entry in merge([e for entries in docs.values() for e in entries]):
+        # 同じ 1 件は、どの PC でも同じ文書に入れる
+        new[str(zlib.crc32(get_id(entry).encode()) % CACHE_DOCUMENTS)].append(entry)
+    batch = db.batch()
+    for key in docs.keys() - new.keys():
+        batch.delete(collection.document(key))
+    for key, entries in new.items():
+        if docs.get(key, []) != entries:
+            batch.set(collection.document(key), {"entries": entries})
+    if len(batch):
+        batch.commit(retry=None, timeout=TIMEOUT)
 
 
 def start_sync(stores):

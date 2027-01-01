@@ -10,6 +10,7 @@ import browser_window
 import camera
 import cloud_store
 import key_focus
+import manga_status
 import series_edits
 import util
 from booklog import Booklog
@@ -25,6 +26,7 @@ def main(page: ft.Page):
     page.update()
     # ブクログの準備をしている間に、別の PC で変えた内容を読み込んでおく
     finish_sync = cloud_store.start_sync([series_edits.store, added_volumes.store])
+    manga_status.start_sync()
     with util.OpenWaitDialog(page, "初期化中…") as wait:
         tabs = ft.Tabs(
             animation_duration=200,
