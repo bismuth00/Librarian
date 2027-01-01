@@ -45,14 +45,19 @@ def count(books, group):
     return int(last) or None
 
 
+def find_books(group, shelf_asins):
+    """group_shelf の 1 つのまとまりのシリーズの本を、シリーズ検索の最初の結果と同じ形で返す"""
+    asins = [e["book"]["asin"] for e in group]
+    books = manga_db.find_linked(asins)
+    return shelf_series.add_owned(asins[0], books, [group], shelf_asins)
+
+
 def find(group, shelf_asins):
     """group_shelf の 1 つのまとまりの巻数と、文庫版などの別の版や、作品の一部の編かどうかを返す
 
     巻数は、シリーズ検索の最初の結果と同じ本から数える。
     """
-    asins = [e["book"]["asin"] for e in group]
-    books = manga_db.find_linked(asins)
-    books = shelf_series.add_owned(asins[0], books, [group], shelf_asins)
+    books = find_books(group, shelf_asins)
     names = [e["book"]["title"] for e in group] + [b["label"] for b in books]
     return count(books, group), any(EDITION.search(n) for n in names)
 

@@ -219,7 +219,6 @@ def save_cache(asins, entry):
         {**entry, "asins": sorted(set(asins)), "time": time.time()},
         lambda e: is_same_series(e["asins"], asins),
     )
-    store.start_sync()
 
 
 def find_saved(asins, cache=None):
@@ -233,8 +232,10 @@ def is_fresh(entry):
     return time.time() - entry["time"] < seconds
 
 
-def find_status(asins, titles, creators):
+def find_status(asins, titles, creators, sync=True):
     """asins のシリーズの状態を返す。保存した結果が新しければ、問い合わせずに返す
+
+    続けて何度も呼ぶときは、sync を False にして、終わってから store.start_sync を呼ぶ。
 
     調べられなかったときは、保存した古い結果を返す。それもなければ None を返す。
     """
@@ -248,4 +249,6 @@ def find_status(asins, titles, creators):
             print("完結の情報を調べられませんでした:", type(e).__name__, e)
             return saved
         save_cache(asins, entry)
-        return entry
+    if sync:
+        store.start_sync()
+    return entry
