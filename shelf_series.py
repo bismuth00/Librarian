@@ -456,3 +456,24 @@ def describe_series(books, group):
     creators = {c for b in books for c in series.creator_names(b)}
     creators |= {a for e in group for a in e["book"]["authors"]}
     return titles, {c for c in creators if c}
+
+
+def list_authors(books, group):
+    """表示する作者名を、多くの巻に付いているものから順に返す。引数は describe_series と同じ
+
+    本棚にあるシリーズでは、ほかのタブと同じブクログの表記を使う。
+    """
+    volumes = [e["book"]["authors"] for e in group]
+    if not any(volumes):
+        volumes = [
+            [series.creator_name(c) for c in b.get("creators") or [b["creator"]]]
+            for b in books
+        ]
+    # 巻によって字体や空白が違う作者は、1人にまとめる
+    spellings = defaultdict(Counter)
+    for names in volumes:
+        for name in names:
+            if key := author.author_key(name):
+                spellings[key][name] += 1
+    counts = sorted(spellings.values(), key=lambda c: -c.total())
+    return [c.most_common(1)[0][0] for c in counts]
