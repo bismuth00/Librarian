@@ -143,6 +143,8 @@ class RowMenu:
 
     def copy(self, text):
         self.page.set_clipboard(text)
+        if self.page.web:
+            return  # ブラウザでは、コピーできたかどうかを tap.js が表示する
         self.page.open(
             ft.SnackBar(ft.Text("コピーしました: " + text, max_lines=1), duration=1500)
         )
