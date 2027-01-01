@@ -38,6 +38,8 @@ LOCK_SECONDS = 5 * 60
 MAX_BODY = 4096
 # 通信が切れてから、切れたと分かるまでの秒数の上限
 NOTICE_SECONDS = 60
+# ホーム画面に加えるときに、ブラウザがログインの印を付けずに読み込むもの。アプリの名前とアイコンだけが入っている
+PUBLIC_PATHS = ("/manifest.json", "/favicon.png", "/icons/")
 WINDOW_PATH = "/open-window"  # 動いているアプリに、ウィンドウを開いてもらう
 
 LOGIN_PAGE = """<!DOCTYPE html>
@@ -159,7 +161,9 @@ class PinGate:
         request = scope["method"], scope["path"]
         if request == ("POST", "/login"):
             response = await self.login(scope, receive)
-        elif not allowed:
+        elif not allowed and not (
+            request[0] == "GET" and request[1].startswith(PUBLIC_PATHS)
+        ):
             response = self.login_page("", 401)
         elif request == ("POST", WINDOW_PATH):
             self.open_window()
