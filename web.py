@@ -6,6 +6,7 @@
 ウィンドウと同じプロセスで動かして、ブクログ用のブラウザや保存するデータを共有する。
 """
 
+import functools
 import getpass
 import hashlib
 import hmac
@@ -45,6 +46,8 @@ NOTICE_SECONDS = 60
 PUBLIC_PATHS = ("/manifest.json", "/favicon.png", "/icons/")
 CAMERA_PATH = "/camera"  # 端末のカメラの映像を受け取る
 CAMERA_SCRIPT = "camera.js"
+SCRIPT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), CAMERA_SCRIPT)
+VERSION_PATH = "/version"  # 端末で開いているページが古くないかを確かめる
 MAX_IMAGE = 2 * 1024 * 1024
 WINDOW_PATH = "/open-window"  # 動いているアプリに、ウィンドウを開いてもらう
 
@@ -174,6 +177,8 @@ class PinGate:
         elif request == ("POST", WINDOW_PATH):
             self.open_window()
             response = Response(status_code=204)
+        elif request == ("GET", VERSION_PATH):
+            response = Response(script_version(), headers={"Cache-Control": "no-store"})
         elif request == ("POST", CAMERA_PATH):
             response = await self.read_image(scope, receive)
         else:
@@ -319,6 +324,13 @@ class Reconnect:
             self.page.launch_url("/", web_window_name="_self")
 
 
+@functools.cache
+def script_version():
+    """起動したときの camera.js の版"""
+    with open(SCRIPT_FILE, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()[:8]
+
+
 def create_assets():
     """Flet のページにカメラのスクリプトを加えて、その置き場所を返す"""
     import flet_web
@@ -326,16 +338,15 @@ def create_assets():
     # 参照がなくなると消えるので、アプリが終わるまで持っておく
     global assets
     assets = tempfile.TemporaryDirectory(prefix="librarian-")
-    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), CAMERA_SCRIPT)
-    shutil.copy(script, assets.name)
-    with open(script, "rb") as f:
-        version = hashlib.sha256(f.read()).hexdigest()[:8]
+    shutil.copy(SCRIPT_FILE, assets.name)
     with open(
         os.path.join(flet_web.get_package_web_dir(), "index.html"), encoding="utf-8"
     ) as f:
         page = f.read()
     # 内容を変えたときに、端末に残っている古いスクリプトが使われないよう、版を付ける
-    tag = '<script src="{}?v={}"></script>\n</body>'.format(CAMERA_SCRIPT, version)
+    tag = '<script src="{}?v={}"></script>\n</body>'.format(
+        CAMERA_SCRIPT, script_version()
+    )
     with open(os.path.join(assets.name, "index.html"), "w", encoding="utf-8") as f:
         f.write(page.replace("</body>", tag))
     return assets.name

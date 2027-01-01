@@ -7,13 +7,32 @@
   const IDLE = 3 * 60 * 1000; // 何も読み取らないまま過ぎたら、通信量を抑えるために止める
   const GUIDE = "バーコードを大きく映してください。ない本は、ISBN の文字を中央に";
 
+  // ホーム画面から開いたページは、アプリを切り替えても読み込み直されず、古いまま使い続けられる。
+  // PC のアプリが新しくなっていたら読み込み直す
+  const version = new URL(document.currentScript.src).searchParams.get("v");
+  async function checkVersion() {
+    if (document.hidden) return;
+    try {
+      const response = await fetch("version", { cache: "no-store" });
+      const latest = response.status === 401 ? "login" : response.ok ? await response.text() : version;
+      // 読み込み直しても変わらないときに、繰り返さないようにする
+      if (latest === version || sessionStorage.getItem("reloaded_for") === latest) return;
+      sessionStorage.setItem("reloaded_for", latest);
+      location.reload();
+    } catch (e) {
+      // つながらないときは、次に確かめる
+    }
+  }
+  document.addEventListener("visibilitychange", checkVersion);
+  setInterval(checkVersion, 60 * 1000);
+
   const style = document.createElement("style");
   style.textContent = `
-    #scan-button { position: fixed; z-index: 10; top: 10px; right: 8px; height: 36px; padding: 0 14px;
+    #scan-button { position: fixed; z-index: 10; top: calc(10px + env(safe-area-inset-top)); right: 8px; height: 36px; padding: 0 14px;
       border: 1px solid #73777f; border-radius: 18px; background: #f8f9ff; color: #36618e;
       font: 14px sans-serif; cursor: pointer; }
     #scan-button[aria-pressed="true"] { background: #36618e; color: #fff; border-color: #36618e; }
-    #scan-panel { position: fixed; z-index: 10; right: 8px; bottom: 8px; width: min(320px, 65vw);
+    #scan-panel { position: fixed; z-index: 10; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: min(320px, 65vw);
       border-radius: 8px; overflow: hidden; background: #e1e2e8; color: #191c20;
       box-shadow: 0 2px 12px #0008; font: 13px sans-serif; }
     #scan-panel[hidden] { display: none; }
