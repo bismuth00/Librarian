@@ -9,6 +9,7 @@ cookies.json
 books.json.*
 series_cache.json
 status_cache.json
+status_cache.json.tmp
 volumes_cache.json
 book_volumes.json
 added_volumes.json
