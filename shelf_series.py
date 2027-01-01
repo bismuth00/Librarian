@@ -266,6 +266,22 @@ def group_books(shelf, known):
     return sorted(result, key=lambda s: (-s["count"], name_key(s["title"])))
 
 
+def find_singles(shelf, known):
+    """group_books に入らない、同じシリーズの本がほかに本棚にない本を、書名の順に返す"""
+    groups = [group for group in group_shelf(shelf, known) if len(group) == 1]
+    return sorted(groups, key=lambda g: title_order(g[0]["book"]["title"]))
+
+
+def match_keys(name, keys):
+    """search_key で作った keys のそれぞれに、name が含まれるかどうかを返す"""
+    matches = [search_key(name) in key for key in keys]
+    # 「きんg」のような、ローマ字で入力している途中の文字は除いて探す
+    typing = re.fullmatch(r"(.*[ぁ-ゖァ-ヺー])[a-zA-Z]{1,3}", name)
+    if typing and not any(matches):
+        return match_keys(typing[1], keys)
+    return matches
+
+
 def find_group(asin, books, groups):
     """検索したシリーズの本棚でのまとまりを返す。asin は検索に使った本、books は検索結果"""
     for group in groups:

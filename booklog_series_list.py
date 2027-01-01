@@ -1,4 +1,3 @@
-import re
 import threading
 from collections import Counter
 
@@ -218,12 +217,7 @@ class BooklogSeriesList(ft.Column):
             """シリーズ名の一部か、シリーズに含まれる本で絞り込む"""
             if asin:
                 return [asin in s["asins"] for s in self.series]
-            matches = [shelf_series.search_key(name) in key for key in self.keys]
-            # 「きんg」のような、ローマ字で入力している途中の文字は除いて探す
-            typing = re.fullmatch(r"(.*[ぁ-ゖァ-ヺー])[a-zA-Z]{1,3}", name)
-            if typing and not any(matches):
-                return search(None, typing[1])
-            return matches
+            return shelf_series.match_keys(name, self.keys)
 
         def apply():
             """入力欄と状態の欄の内容で一覧を絞り込む。見つからなければ、その理由を返す"""

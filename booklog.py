@@ -7,6 +7,7 @@ from booklog_location import BooklogLocation
 from booklog_inventory import BooklogInventory
 from booklog_series import BooklogSeries
 from booklog_series_list import BooklogSeriesList
+from booklog_singles import BooklogSingles
 from browser_window import BrowserSwitch, BrowserWindow
 from row_menu import RowMenu
 
@@ -68,6 +69,8 @@ class Booklog(ft.Container):
         series_list = BooklogSeriesList(
             self.page, shelf, menu.without("search_list")
         )
+        # この一覧の本は、シリーズ情報には出てこない
+        singles = BooklogSingles(self.page, shelf, menu.without("search_list"))
         series = BooklogSeries(
             self.page, self.driver, shelf, menu.without("search_series")
         )
@@ -96,6 +99,11 @@ class Booklog(ft.Container):
                     text="シリーズ情報",
                     icon=ft.Icons.FORMAT_LIST_NUMBERED,
                     content=series_list,
+                ),
+                ft.Tab(
+                    text="シリーズ外の本",
+                    icon=ft.Icons.BOOK_OUTLINED,
+                    content=singles,
                 ),
                 ft.Tab(
                     text="シリーズ検索",
