@@ -88,6 +88,9 @@ class BooklogSeries(ft.Column):
             tight=True,
             visible=False,
         )
+        self.author = ft.Text(
+            theme_style=ft.TextThemeStyle.TITLE_MEDIUM, selectable=True, visible=False
+        )
         self.source = util.SourceLink(
             manga_status.SOURCE_NOTE, manga_status.SOURCE_URL
         )
@@ -476,6 +479,11 @@ class BooklogSeries(ft.Column):
                         # 前に調べた結果があれば、古くても先に表示しておく
                         self.members = members = same_series + asins
                         self.title, self.found = title, counted
+                        authors = shelf_series.list_authors(
+                            added_volumes.drop(books), group
+                        )
+                        self.author.value = "作者: " + "、".join(authors)
+                        self.author.visible = bool(authors)
                         show_status(manga_status.find_saved(members))
                         last = volumes.find_last(
                             *count_volumes(),
@@ -583,7 +591,7 @@ class BooklogSeries(ft.Column):
                 self.text,
                 ft.Divider(),
                 ft.Row(
-                    [self.summary, self.status_box],
+                    [self.summary, self.status_box, self.author],
                     spacing=16,
                     wrap=True,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
