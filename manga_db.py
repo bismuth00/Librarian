@@ -769,8 +769,13 @@ def replace_special(asin, books, status, owned=()):
     return [replaced.get(b["asin"], b) for b in books]
 
 
-def add_following(asin, books, status):
-    """抜けのないシリーズに、データにまだない続きの巻を加える。戻り値は find_series と同じ"""
+def add_following(asin, books, status, last=0):
+    """抜けのないシリーズに、データにまだない続きの巻を加える。戻り値は add_missing と同じ
+
+    last は、終わったシリーズの最後の巻。そこまであれば続きは出ないので、問い合わせない。
+    """
+    if last and max(b["number"] or 0 for b in books) >= last:
+        return sorted(books, key=lambda b: (b["number"] or 0, b["asin"])), None
     added, failed = search_following(asin, books, status)
     books = sorted(books + added, key=lambda b: (b["number"] or 0, b["asin"]))
     if failed:
@@ -822,12 +827,12 @@ def find_local_series(asin, status, add_owned, owned=()):
     return replace_special(asin, add_owned(books), None, owned), missing
 
 
-def complete_series(asin, books, missing, status, add_owned, owned=()):
+def complete_series(asin, books, missing, status, add_owned, owned=(), last=0):
     """find_local_series の結果に、足りない巻と、特装版しかない巻の通常版を加える
 
     引数と戻り値は add_missing と同じ。
     """
-    found, note = add_missing(asin, books, missing, status, add_owned, owned)
+    found, note = add_missing(asin, books, missing, status, add_owned, owned, last)
     # 国会図書館サーチに断られた直後は、続けて問い合わせない
     if note and "調べられませんでした" in note:
         status = None
@@ -836,18 +841,18 @@ def complete_series(asin, books, missing, status, add_owned, owned=()):
     return found, note
 
 
-def add_missing(asin, books, missing, status, add_owned, owned=()):
+def add_missing(asin, books, missing, status, add_owned, owned=(), last=0):
     """find_local_series の結果に、足りない巻を国会図書館サーチで調べて加える
 
     時間がかかるので、画面では裏で呼ぶ。戻り値は(本のリスト, 注意の文か None)。
-    owned は、本棚にある同じシリーズの本の ASIN。
+    owned は、本棚にある同じシリーズの本の ASIN。last は add_following と同じ。
     問い合わせのたびに、その前に status を呼ぶ。保存した結果で足りれば呼ばない。status で例外を起こすと中断できる。
     """
     books = list(books)
     # 年ごとに出る本は、抜けがあるか分からないので、必ずシリーズ全体を検索する
     yearly = is_yearly(books)
     if books and not yearly and not missing and not missing_volumes(books):
-        return add_following(asin, books, status)
+        return add_following(asin, books, status, last)
     # 抜けが1巻だけなら、時間がかかって断られやすいシリーズ全体の検索より先に、その巻だけを調べる
     # 2巻以上なら、まとめて調べたほうが問い合わせの回数が少なく、断られにくい
     # 本棚の本で抜けが埋まっても、データが遅れているなら新しい巻もないことが多いので調べる
@@ -861,7 +866,7 @@ def add_missing(asin, books, missing, status, add_owned, owned=()):
         added, failed = search_missing(asin, books, status)
         books += added
         if not missing_volumes(books):
-            return add_following(asin, books, status)
+            return add_following(asin, books, status, last)
     found = []
     # 断られた直後は、続けて問い合わせない
     if not failed:

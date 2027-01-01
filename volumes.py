@@ -84,6 +84,23 @@ def describe(volumes, edition, entry, edit=None):
     return volumes, str(volumes) if finished else "〜{}".format(volumes)
 
 
+def find_last(volumes, edition, entry, edit, searched):
+    """終わったシリーズで、最後の巻が確かなら、その巻を返す。分からなければ 0 を返す
+
+    searched は find_saved の結果で、ほかの引数は describe と同じ。
+    PCのデータは古いことがあり、原作が完結していても文庫版などは続きが出ることがある。
+    そのため、MangaUpdates の巻数と合うか、手動で変えた巻数か、
+    手動で終わったことにしたシリーズを前に検索しているときだけ、確かとみなす。
+    """
+    count, text = describe(volumes, edition, entry, edit)
+    if text.startswith("〜"):
+        return 0
+    if count in ((entry or {}).get("volumes") or []):
+        return count
+    sure = edit and (edit["volumes"] or edit["status"] and searched >= count)
+    return count if sure else 0
+
+
 def owns_all(group, volumes):
     """1 巻から volumes 巻までを、抜けなく持っているかどうかを返す
 

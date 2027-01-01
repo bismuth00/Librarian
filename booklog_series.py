@@ -98,6 +98,9 @@ class BooklogSeries(ft.Column):
             manga_status.SOURCE_NOTE, manga_status.SOURCE_URL
         )
 
+        self.library = util.SourceLink(series.SOURCE_NOTE, series.SOURCE_URL)
+        self.library.visible = True
+
         def show_status(entry):
             """完結しているかどうかを表示する。entry は manga_status の結果。なければ None"""
             self.entry = entry
@@ -111,14 +114,19 @@ class BooklogSeries(ft.Column):
                 # 作品が見つかっていれば、その作品のページを開く
                 self.source.url = entry["url"] or manga_status.SOURCE_URL
 
-        def edit_status():
-            """状態と既刊の巻数を、手動で変えるダイアログを開く"""
+        def count_volumes():
+            """表示しているシリーズの巻数と、別の版かどうかを返す"""
             count, edition = self.found
             count = max(
                 count or 0,
                 volumes.find_saved(self.members, volumes.load_cache()),
                 added_volumes.last(self.members, added_volumes.load()),
             )
+            return count, edition
+
+        def edit_status():
+            """状態と既刊の巻数を、手動で変えるダイアログを開く"""
+            count, edition = count_volumes()
             series_edit_dialog.open_dialog(
                 self.page,
                 self.title,
@@ -248,6 +256,7 @@ class BooklogSeries(ft.Column):
             add_owned,
             same_series,
             group,
+            last,
         ):
             """足りない巻を裏で調べ、見つかったら表に加える。number は表示した結果の番号
 
@@ -294,7 +303,7 @@ class BooklogSeries(ft.Column):
             try:
                 try:
                     found, note = manga_db.complete_series(
-                        asin, books, missing, status, add_owned, same_series
+                        asin, books, missing, status, add_owned, same_series, last
                     )
                 except Cancelled:
                     raise
@@ -442,6 +451,12 @@ class BooklogSeries(ft.Column):
                         self.members = members = same_series + asins
                         self.title, self.found = title, counted
                         show_status(manga_status.find_saved(members))
+                        last = volumes.find_last(
+                            *count_volumes(),
+                            self.entry,
+                            series_edits.find(members),
+                            volumes.find_saved(members, volumes.load_cache()),
+                        )
                     check = (
                         number,
                         members,
@@ -459,6 +474,7 @@ class BooklogSeries(ft.Column):
                             add_owned,
                             same_series,
                             group,
+                            last,
                         )
                     self.text.value = ""
                 except Exception as e:
@@ -548,6 +564,10 @@ class BooklogSeries(ft.Column):
                 ),
                 self.banner,
                 scroller,
-                self.source,
+                ft.Row(
+                    [self.library, self.source],
+                    alignment=ft.MainAxisAlignment.END,
+                    spacing=0,
+                ),
             ]
         )
