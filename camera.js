@@ -32,14 +32,19 @@
       border: 1px solid #73777f; border-radius: 18px; background: #f8f9ff; color: #36618e;
       font: 14px sans-serif; cursor: pointer; }
     #scan-button[aria-pressed="true"] { background: #36618e; color: #fff; border-color: #36618e; }
-    #scan-panel { position: fixed; z-index: 10; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: min(320px, 65vw);
+    #scan-panel { position: fixed; z-index: 10; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: min(160px, 34vw);
       border-radius: 8px; overflow: hidden; background: #e1e2e8; color: #191c20;
       box-shadow: 0 2px 12px #0008; font: 13px sans-serif; }
+    #scan-panel.large { width: min(320px, 65vw); }
     #scan-panel[hidden] { display: none; }
-    #scan-view { position: relative; aspect-ratio: ${ASPECT}; background: #000; }
+    #scan-view { position: relative; display: block; width: 100%; padding: 0; border: 0; cursor: pointer; aspect-ratio: ${ASPECT}; background: #000; }
     #scan-view video { width: 100%; height: 100%; object-fit: cover; display: block; }
     #scan-view.read { outline: 4px solid #4caf50; outline-offset: -4px; }
-    #scan-status { padding: 8px 12px; min-height: 2.6em; line-height: 1.3; }
+    #scan-size { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 4px;
+      box-sizing: border-box; border-radius: 4px; background: #0008; stroke: #fff; stroke-width: 2; fill: none; }
+    #scan-status { padding: 6px 8px; line-height: 1.3; }
+    #scan-panel.large #scan-status { padding: 8px 12px; min-height: 2.6em; }
+    #scan-panel:not(.large) #scan-status.guide { display: none; }
   `;
   document.head.append(style);
 
@@ -51,8 +56,9 @@
   const panel = document.createElement("div");
   panel.id = "scan-panel";
   panel.hidden = true;
-  const view = document.createElement("div");
+  const view = document.createElement("button");
   view.id = "scan-view";
+  view.type = "button";
   const video = document.createElement("video");
   video.muted = true;
   video.playsInline = true; // iPhone で全画面にならないようにする
@@ -60,6 +66,27 @@
   status.id = "scan-status";
   status.setAttribute("role", "status");
   view.append(video);
+  view.insertAdjacentHTML("beforeend", '<svg id="scan-size" viewBox="0 0 16 16"><path/></svg>');
+
+  // 映像を押すと、大きさを切り替える。読み取る範囲は変わらない
+  function resize(large) {
+    panel.classList.toggle("large", large);
+    view.setAttribute("aria-label", large ? "映像を小さくする" : "映像を大きくする");
+    view.querySelector("path").setAttribute(
+      "d", large ? "M14 2L9 7M9 3v4h4M2 14l5-5M3 9h4v4" : "M9 7l5-5M10 2h4v4M7 9l-5 5M2 10v4h4");
+  }
+  resize(localStorage.getItem("camera_size") === "large");
+  view.addEventListener("click", () => {
+    const large = !panel.classList.contains("large");
+    resize(large);
+    localStorage.setItem("camera_size", large ? "large" : "small");
+  });
+
+  // 小さいときは、映し方の案内を省いて、一覧を隠さないようにする
+  function show(message, guide = false) {
+    status.textContent = message;
+    status.classList.toggle("guide", guide);
+  }
   panel.append(view, status);
   document.body.append(button, panel);
 
@@ -119,7 +146,7 @@
       if (started - active > IDLE) {
         stop();
         panel.hidden = false;
-        status.textContent = "3分間読み取りがなかったので、カメラを止めました";
+        show("3分間読み取りがなかったので、カメラを止めました");
         return;
       }
       if (video.videoWidth) {
@@ -132,11 +159,11 @@
             beep();
           }
           count = result.count;
-          status.textContent = result.status || GUIDE;
+          show(result.status || GUIDE, !result.status);
         } catch (e) {
           if (run !== id) return;
           // fetch のエラーは英語なので、そのまま出さない
-          status.textContent = e.constructor === Error ? e.message : "PC とつながりません";
+          show(e.constructor === Error ? e.message : "PC とつながりません");
           await wait(1000);
         }
       }
@@ -155,9 +182,9 @@
     release();
     const id = run;
     panel.hidden = false;
-    status.textContent = "カメラを準備中…";
+    show("カメラを準備中…");
     if (!navigator.mediaDevices) {
-      status.textContent = "カメラを使うには、https:// で始まるアドレスで開いてください";
+      show("カメラを使うには、https:// で始まるアドレスで開いてください");
       return;
     }
     let opened;
@@ -173,10 +200,7 @@
       });
     } catch (e) {
       if (run !== id) return;
-      status.textContent =
-        e.name === "NotAllowedError"
-          ? "カメラが許可されていません。ブラウザの設定で、このページのカメラを許可してください"
-          : "カメラを開けません。ほかのアプリで使っていないか確認してください";
+      show(e.name === "NotAllowedError" ? "カメラが許可されていません。ブラウザの設定で、このページのカメラを許可してください" : "カメラを開けません。ほかのアプリで使っていないか確認してください");
       return;
     }
     // 準備している間に止められたとき
