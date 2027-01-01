@@ -5,21 +5,19 @@ PCに保存した漫画のデータと、持っている本の巻から数える
 状態と一緒に保存した MangaUpdates の巻数は、足りない巻を補うのと、確かめるのに使う。
 """
 
-import json
 import re
-import threading
+import time
 
+import cloud_store
 import manga_db
 import manga_status
 import series_edits
 import shelf_series
 
-CACHE_FILE = "volumes_cache.json"
 # 続いているシリーズで、MangaUpdates の巻数がこれより多ければ、別の版などの巻数とみなす
 MAX_GAP = 3
 # 「勇午 台湾編」のような編は、MangaUpdates では全体で1つの作品になっている
 EDITION = re.compile(r"文庫|版|編(?!集)|bunko", re.IGNORECASE)
-cache_lock = threading.Lock()
 
 
 def count(books, group):
@@ -113,12 +111,21 @@ def owns_all(group, volumes):
     return volumes > 0 and missing <= len(parts)
 
 
+# time は、最後まで調べられた日時。まだなければ 0 にする
+store = cloud_store.SharedCache(
+    "volumes_cache.json",
+    "volumes_cache",
+    1,
+    lambda data: [{"time": 0, **e} for e in data if e["asins"] and e["volumes"]],
+    lambda e: e["asins"],
+    # 最後まで調べた日時の新しいほうを使うので、多すぎた巻数も、調べ直せばどの PC でも直る。
+    # 同じ日時なら、あとで見つかった巻を加えたほうを使う
+    lambda e: (e["time"], e["volumes"]),
+)
+
+
 def load_cache():
-    try:
-        with open(CACHE_FILE, "r", encoding="utf-8") as f:
-            return [e for e in json.load(f) if e["asins"] and e["volumes"]]
-    except (OSError, ValueError, TypeError, KeyError):
-        return []
+    return store.load()
 
 
 def find_saved(asins, cache):
@@ -132,14 +139,18 @@ def save(asins, volumes, complete):
 
     complete は、最後まで調べられたかどうか。調べられなかったときは、保存した巻数より少なくしない。
     """
-    with cache_lock:
+    asins = set(asins)
+    with store.lock:
         cache = load_cache()
         if not volumes or (not complete and volumes <= find_saved(asins, cache)):
             return
-        cache = [e for e in cache if not set(e["asins"]) & set(asins)]
-        cache.append({"asins": sorted(set(asins)), "volumes": volumes})
-        try:
-            with open(CACHE_FILE, "w", encoding="utf-8") as f:
-                json.dump(cache, f)
-        except OSError as e:
-            print("巻数を保存できませんでした:", e)
+        times = [e["time"] for e in cache if asins & set(e["asins"])]
+        store.put(
+            {
+                "asins": sorted(asins),
+                "volumes": volumes,
+                "time": time.time() if complete else max(times, default=0),
+            },
+            lambda e: asins & set(e["asins"]),
+        )
+    store.start_sync()

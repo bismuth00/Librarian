@@ -6,6 +6,7 @@ import threading
 import flet as ft
 
 import added_volumes
+import book_volumes
 import browser_window
 import camera
 import cloud_store
@@ -13,6 +14,7 @@ import key_focus
 import manga_status
 import series_edits
 import util
+import volumes
 from booklog import Booklog
 from cosmos import Cosmos
 
@@ -26,7 +28,8 @@ def main(page: ft.Page):
     page.update()
     # ブクログの準備をしている間に、別の PC で変えた内容を読み込んでおく
     finish_sync = cloud_store.start_sync([series_edits.store, added_volumes.store])
-    manga_status.start_sync()
+    for cache in (manga_status.store, volumes.store, book_volumes.store):
+        cache.start_sync()
     with util.OpenWaitDialog(page, "初期化中…") as wait:
         tabs = ft.Tabs(
             animation_duration=200,

@@ -11,7 +11,9 @@ series_cache.json
 status_cache.json
 status_cache.json.tmp
 volumes_cache.json
+volumes_cache.json.tmp
 book_volumes.json
+book_volumes.json.tmp
 added_volumes.json
 added_volumes.json.*
 series_edits.json
