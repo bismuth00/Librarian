@@ -31,7 +31,7 @@ class BooklogInventory(ft.Column):
             self.message.value = message
             self.message.color = ft.Colors.ERROR if error else None
 
-        def add_row(asin, title, tags, state, states, moved_from=None):
+        def add_row(asin, title, authors, tags, state, states, moved_from=None):
             """moved_from は、別のカテゴリで見つかった本の、今のカテゴリ"""
             cells = self.table.create_cells(
                 {
@@ -39,7 +39,9 @@ class BooklogInventory(ft.Column):
                     "title": title,
                     "tags": tags,
                     "state": "",
-                    "menu": self.menu.create(asin=asin, title=title),
+                    "menu": self.menu.create(
+                        asin=asin, title=title, author="、".join(authors)
+                    ),
                 }
             )
             cells[4].content = ft.Dropdown(
@@ -106,6 +108,7 @@ class BooklogInventory(ft.Column):
                     add_row(
                         book["asin"],
                         book["title"],
+                        book["authors"],
                         " ".join(book["tags"]),
                         util.STATE_UNKNOWN_KEY,
                         util.STATE_DICT,
@@ -137,10 +140,16 @@ class BooklogInventory(ft.Column):
                 print("一覧にない本の取得エラー:", type(e).__name__, e.msg)
                 show("{} の情報をブクログで取得できませんでした".format(asin), error=True)
                 return
+            authors = author.split_authors(book["authors"])
             if current == self.category["key"] or self.category["key"] not in keys:
                 # 移す必要がないか、「すべて」のように移す先にできないとき
                 add_row(
-                    asin, book["title"], tags, util.STATE_CHECKED_KEY, util.STATE_DICT
+                    asin,
+                    book["title"],
+                    authors,
+                    tags,
+                    util.STATE_CHECKED_KEY,
+                    util.STATE_DICT,
                 )
                 self.table.show_all()
                 show("一覧に加えました: " + book["title"])
@@ -148,6 +157,7 @@ class BooklogInventory(ft.Column):
             add_row(
                 asin,
                 book["title"],
+                authors,
                 tags,
                 util.STATE_MOVE_KEY,
                 util.MOVED_STATE_DICT,

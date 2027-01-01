@@ -89,6 +89,7 @@ class BooklogSeriesList(ft.Column):
                     "menu": self.menu.create(
                         title=item["title"],
                         title_label="シリーズ名",
+                        author="、".join(shelf_series.list_authors([], item["group"])),
                         categories=[name for name, _ in item["categories"]],
                         asins=item["asins"],
                         items=[

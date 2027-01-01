@@ -90,9 +90,11 @@ class RowMenu:
                 self.search_series,
                 asins,
             )
-        # 作者の列がない行でも、作者は ASIN から調べられる
-        if asin:
-            add_tab(ft.Icons.PERSON_SEARCH, "作者検索で検索", self.search_author, asin)
+        # 作者は ASIN から調べるので、作者の分からない本でも検索できる
+        if asin or (author and asins):
+            add_tab(
+                ft.Icons.PERSON_SEARCH, "作者検索で検索", self.search_author, asins[0]
+            )
         if self.open_inventory:
             groups.append(
                 [
