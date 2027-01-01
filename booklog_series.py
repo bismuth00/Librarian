@@ -44,6 +44,8 @@ class BooklogSeries(ft.Column):
         self.found = None, False
         # 表示している検索結果の本
         self.books = []
+        # そのうち本棚にある本の ASIN。登録状況が分からない本も、あるものとして扱う
+        self.owned = set()
 
     def find_owned(self, books, categories, shelf):
         """未登録の本のうち、同じ巻の別の版が本棚にあるものを {ASIN: 本棚の本} で返す"""
@@ -145,6 +147,7 @@ class BooklogSeries(ft.Column):
                 self.title,
                 members,
                 self.books,
+                self.owned,
                 lambda: submit(members),
             )
 
@@ -238,6 +241,7 @@ class BooklogSeries(ft.Column):
             books = [regular.get(b["asin"], b) for b in books]
             # データに通常版がなければ、前に国会図書館サーチで見つけたものを使う
             books = manga_db.replace_special(asin, books, None, same_series)
+            books = added_volumes.fill(books, keep)
             check_registered([b["asin"] for b in books])
             return books
 
@@ -245,6 +249,9 @@ class BooklogSeries(ft.Column):
             """検索結果を表にする。registered は get_registered_books の結果"""
             self.books = books
             categories = {a: b["category"] for a, b in registered.items() if b}
+            self.owned = {
+                b["asin"] for b in books if categories.get(b["asin"]) != UNREGISTERED
+            }
             others = self.find_owned(books, categories, shelf)
             owned = 0
             failed = 0
@@ -439,7 +446,8 @@ class BooklogSeries(ft.Column):
                     # 持っている本がデータになくても、検索結果に出るようにする
                     def add_owned(books):
                         return added_volumes.fill(
-                            shelf_series.add_owned(asin, books, groups, shelf_asins)
+                            shelf_series.add_owned(asin, books, groups, shelf_asins),
+                            {asin, *same_series, *shelf_asins},
                         )
 
                     local, missing = manga_db.find_local_series(

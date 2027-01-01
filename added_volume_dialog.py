@@ -2,15 +2,16 @@
 
 import added_volumes
 import flet as ft
+import manga_db
 import series
 import shelf_series
 import util
 
 
-def open_dialog(page, driver, title, asins, books, on_saved):
+def open_dialog(page, driver, title, asins, books, owned, on_saved):
     """asins のシリーズに巻を加えるダイアログを開く。保存したら on_saved を呼ぶ
 
-    books は、表示している検索結果の本。
+    books は、表示している検索結果の本。owned は、そのうち本棚にある本の ASIN。
     """
     # 別のシリーズの本かもしれないと知らせた本。もう一度押されたら、そのまま加える
     warned = None
@@ -41,7 +42,12 @@ def open_dialog(page, driver, title, asins, books, on_saved):
             if not number:
                 count.error_text = "書名から巻が分からないので、入力してください"
                 return
-            if any(b["number"] == number for b in books):
+            # 持っていない特装版は、加えた本と入れ替える
+            if any(
+                b["number"] == number
+                and (b["asin"] in owned or not manga_db.is_special(b))
+                for b in books
+            ):
                 count.error_text = "{}巻は、もう一覧にあります".format(number)
                 return
             names = {shelf_series.name_key(title)}
