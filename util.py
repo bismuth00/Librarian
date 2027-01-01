@@ -1,4 +1,5 @@
 import html
+import threading
 import time
 import re
 import os
@@ -31,7 +32,38 @@ MOVED_STATE_DICT = {
     STATE_KEEP_KEY: STATE_KEEP_VALUE,
 }
 
+# ブクログのブラウザは 1 つなので、いくつかの画面を開いていても、処理は 1 つずつ行う
+work_lock = threading.RLock()
+WAIT_SECONDS = 0.3  # ほかの画面の処理を、これより長く待つなら知らせる
+
+NARROW_PADDING = 8
+NARROW_WIDTH = 700  # 幅がこれより狭ければ、スマートフォン向けに並べる
+
 LOGIN_SECONDS = 10  # 自動でのログインがこの秒数で終わらなければ、ブラウザを表示する
+
+
+def is_narrow(width):
+    return width < NARROW_WIDTH
+
+
+def create_tab(page, text, icon, content):
+    """狭い画面では、一覧を広く使えるように、アイコンを省いて高さを抑える"""
+    return ft.Tab(
+        text=text, icon=None if is_narrow(page.width) else icon, content=content
+    )
+
+
+class InputField(ft.TextField):
+    """各タブの入力欄"""
+
+    def focus(self):
+        # スマートフォンでは、選ぶだけでキーボードが出て、画面の半分が隠れてしまう
+        if self.page and self.page.web and self.page.platform in (
+            ft.PagePlatform.ANDROID,
+            ft.PagePlatform.IOS,
+        ):
+            return
+        super().focus()
 
 
 def login_booklog(config, browser, wait):
@@ -41,9 +73,10 @@ def login_booklog(config, browser, wait):
     home_url = "https://booklog.jp/home"
     login_url = "https://booklog.jp/login"
 
-    logged_in = False
-    if os.path.exists("cookies.json"):
-        driver.get(home_url)
+    # 前からのブラウザなら、もうログインしている。起動したばかりならログイン画面になる
+    driver.get(home_url)
+    logged_in = not driver.current_url.startswith(login_url)
+    if not logged_in and os.path.exists("cookies.json"):
         with open("cookies.json", "r", encoding="utf-8") as f:
             cookies = json.load(f)
             for cookie in cookies:
@@ -78,7 +111,7 @@ def login_booklog(config, browser, wait):
                 # 追加の確認などで自動では進めないときは、手で操作してもらう
                 shown = True
                 browser.show()
-                wait.status("表示されたブラウザで、ブクログにログインしてください")
+                wait.status("PC に表示されたブラウザで、ブクログにログインしてください")
             time.sleep(1)
         if shown:
             browser.hide()
@@ -150,6 +183,7 @@ def isbn_to_asin(isbn):
 
 
 def window_on_top(page):
+    page.window.minimized = False
     page.window.always_on_top = True
     page.update()
     time.sleep(0.2)
@@ -330,6 +364,9 @@ class OpenWaitDialog:
 
     def __enter__(self):
         self.page.open(self.dialog)
+        if not work_lock.acquire(timeout=WAIT_SECONDS):
+            self.status("ほかの画面の処理が終わるのを待っています")
+            work_lock.acquire()
         return self
 
     def status(self, message):
@@ -345,6 +382,7 @@ class OpenWaitDialog:
         self.dialog.update()
 
     def __exit__(self, exc_type, exc_value, traceback):
+        work_lock.release()
         self.page.close(self.dialog)
 
 
@@ -549,6 +587,25 @@ class BookColumns:
         "location": 64,
         "menu": 32,
     }
+    # 狭い画面では、どの本かと、今の状態が分かる列だけを出す。ASIN や作者はメニューで使える
+    NARROW_HIDDEN = {
+        "number",
+        "asin",
+        "author",
+        "count",
+        "categories",
+        "tags",
+        "before",
+        "inventory",
+    }
+    NARROW_WIDTHS = {
+        "volume": 32,
+        "category": 72,
+        "after": 72,
+        "state": 136,
+        "class_id": 64,
+        "location": 48,
+    }
     SPACING = 28
     MARGIN = 16
     PAGE_PADDING = 24
@@ -556,7 +613,7 @@ class BookColumns:
 
     def init_columns(self, page, columns):
         self.names = columns
-        self.widths = self.calc_widths(page.width)
+        self.set_width(page.width)
         # 1 冊もないときも列の位置が変わらないよう、見出しにも幅を付ける
         self.labels = [ft.Text(self.LABELS[c], width=self.widths[c]) for c in columns]
         # イベントの受け手は 1 つしか持てないので、先に登録された処理も呼ぶ
@@ -569,27 +626,43 @@ class BookColumns:
 
         page.on_resized = resized
 
+    def is_shown(self, name):
+        return not (self.narrow and name in self.NARROW_HIDDEN)
+
+    def set_width(self, page_width):
+        """画面の幅に合わせて、列の幅と間隔を決める"""
+        self.narrow = is_narrow(page_width)
+        self.gap = 8 if self.narrow else self.SPACING
+        self.side = 0 if self.narrow else self.MARGIN
+        self.widths = self.calc_widths(page_width)
+
     def calc_widths(self, total):
-        total -= self.PAGE_PADDING
+        total -= 20 if self.narrow else self.PAGE_PADDING
         widths = {c: self.WIDTHS[c] for c in self.names if c in self.WIDTHS}
+        if self.narrow:
+            widths |= {c: w for c, w in self.NARROW_WIDTHS.items() if c in widths}
         if "author" in self.names:
             # 作者も長くなりうるので少しだけ広げ、残りはすべて書名に使う
             widths["author"] = min(max(int(total * 0.14), 140), 240)
-        rest = total - sum(widths.values())
-        rest -= self.SPACING * (len(self.names) - 1) + self.MARGIN * 2
-        widths["title"] = max(int(rest), self.MIN_TITLE_WIDTH)
+        shown = [c for c in self.names if self.is_shown(c)]
+        rest = total - sum(widths.get(c, 0) for c in shown)
+        rest -= self.gap * (len(shown) - 1) + self.side * 2
+        least = 100 if self.narrow else self.MIN_TITLE_WIDTH
+        widths["title"] = max(int(rest), least)
         return widths
 
     def fit(self, page_width):
-        widths = self.calc_widths(page_width)
-        if widths == self.widths:
+        previous = self.widths, self.narrow
+        self.set_width(page_width)
+        if (self.widths, self.narrow) == previous:
             return
-        self.widths = widths
         for name, label in zip(self.names, self.labels):
-            label.width = widths[name]
+            label.width = self.widths[name]
         for row in self.rows:
             for name, cell in zip(self.names, row.cells):
-                cell.content.width = widths[name]
+                cell.content.width = self.widths[name]
+                cell.visible = self.is_shown(name)
+        self.fit_columns()
         # 表示されていないタブのテーブルは、開いたときに新しい幅で描かれる
         if self.page:
             self.update()
@@ -604,7 +677,10 @@ class BookColumns:
                 return book["menu"]
             return CellText(book[name], width)
 
-        return [ft.DataCell(content(name)) for name in self.names]
+        cells = [ft.DataCell(content(name)) for name in self.names]
+        for name, cell in zip(self.names, cells):
+            cell.visible = self.is_shown(name)
+        return cells
 
 
 class BookTable(BookColumns, ft.DataTable):
@@ -614,9 +690,15 @@ class BookTable(BookColumns, ft.DataTable):
         self.init_columns(page, columns)
         super().__init__(
             columns=[ft.DataColumn(label) for label in self.labels],
-            column_spacing=self.SPACING,
-            horizontal_margin=self.MARGIN,
         )
+        self.fit_columns()
+
+    def fit_columns(self):
+        """見出しの行と、列の間隔を、画面の幅に合わせる"""
+        self.column_spacing = self.gap
+        self.horizontal_margin = self.side
+        for name, column in zip(self.names, self.columns):
+            column.visible = self.is_shown(name)
 
     def create_row(self, book):
         return ft.DataRow(cells=self.create_cells(book))
@@ -625,13 +707,19 @@ class BookTable(BookColumns, ft.DataTable):
 class BookListRow(ft.Container):
     """BookList の 1 行。ft.DataRow と同じく cells で中身を読める"""
 
-    def __init__(self, cells):
+    def __init__(self, cells, table):
         super().__init__(
-            ft.Row([c.content for c in cells], spacing=BookColumns.SPACING),
-            padding=ft.padding.symmetric(horizontal=BookColumns.MARGIN),
+            ft.Row([c.content for c in cells]),
             border=ft.border.only(top=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT)),
         )
         self.cells = cells
+        self.fit(table)
+
+    def fit(self, table):
+        self.content.spacing = table.gap
+        self.padding = ft.padding.symmetric(horizontal=table.side)
+        for cell in self.cells:
+            cell.content.visible = cell.visible
 
 
 class BookList(BookColumns, ft.Column):
@@ -651,18 +739,27 @@ class BookList(BookColumns, ft.Column):
             label.theme_style = ft.TextThemeStyle.TITLE_SMALL
         self.rows = []
         self.view = ft.ListView(item_extent=self.ROW_HEIGHT, expand=True)
+        self.heading = ft.Container(
+            ft.Row(self.labels), height=self.HEADING_HEIGHT
+        )
+        self.fit_columns()
         super().__init__(
             [
-                ft.Container(
-                    ft.Row(self.labels, spacing=self.SPACING),
-                    height=self.HEADING_HEIGHT,
-                    padding=ft.padding.symmetric(horizontal=self.MARGIN),
-                ),
+                self.heading,
                 ft.Container(ft.SelectionArea(self.view), expand=True),
             ],
             spacing=0,
             expand=True,
         )
+
+    def fit_columns(self):
+        """見出しと、それぞれの行を、画面の幅に合わせる"""
+        self.heading.content.spacing = self.gap
+        self.heading.padding = ft.padding.symmetric(horizontal=self.side)
+        for name, label in zip(self.names, self.labels):
+            label.visible = self.is_shown(name)
+        for row in self.rows:
+            row.fit(self)
 
     def show_all(self):
         """rows のすべての行を表示する。rows を変えたあとに呼ぶ"""

@@ -29,7 +29,9 @@ def open_dialog(page, driver, title, asins, books, owned, on_saved):
             if any(b["asin"] == asin for b in books):
                 raise RuntimeError("この本は、もう一覧にあります")
             try:
-                book = util.get_registered_books(driver, [asin])[asin]
+                # ほかの画面の処理の途中なら、終わるのを待つ
+                with util.work_lock:
+                    book = util.get_registered_books(driver, [asin])[asin]
             except Exception as e:
                 print("書名の確認エラー:", type(e).__name__, e)
                 book = None

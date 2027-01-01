@@ -122,7 +122,7 @@ class CosmosInventory(ft.Column):
                     width=self.table.widths["checked"],
                     alignment=ft.alignment.center_left,
                 )
-                self.table.rows.append(util.BookListRow(cells))
+                self.table.rows.append(util.BookListRow(cells, self.table))
             self.table.show_all()
             self.scroll_position.reset()
             show("")
@@ -192,22 +192,25 @@ class CosmosInventory(ft.Column):
         def save(dialog):
             self.page.close(dialog)
             today = date.today().isoformat()
-            books = dict(self.books)
-            for key, checkbox in self.checks.items():
-                books[key] = {
-                    **books[key],
-                    "inventory_state": util.STATE_CHECKED_VALUE
-                    if checkbox.value
-                    else util.STATE_UNKNOWN_VALUE,
-                    "inventory_date": today,
-                }
-            try:
-                cosmos_store.save_books(books)
-            except OSError as e:
-                util.open_error_dialog(self.page, "保存に失敗しました: {}".format(e))
-                return
-            # 書籍情報タブと共有している辞書なので、差し替えずに更新する
-            self.books.update(books)
+            with cosmos_store.lock:
+                books = dict(self.books)
+                for key, checkbox in self.checks.items():
+                    books[key] = {
+                        **books[key],
+                        "inventory_state": util.STATE_CHECKED_VALUE
+                        if checkbox.value
+                        else util.STATE_UNKNOWN_VALUE,
+                        "inventory_date": today,
+                    }
+                try:
+                    cosmos_store.save_books(books)
+                except OSError as e:
+                    util.open_error_dialog(
+                        self.page, "保存に失敗しました: {}".format(e)
+                    )
+                    return
+                # 書籍情報タブと共有している辞書なので、差し替えずに更新する
+                self.books.update(books)
             checked, unknown = count()
             self.table.rows.clear()
             self.table.show_all()
@@ -242,7 +245,7 @@ class CosmosInventory(ft.Column):
         if len(self.category.options) > 1:
             self.category.value = self.category.options[1].key
         self.candidates = ft.Row(wrap=True)
-        self.text = ft.TextField(
+        self.text = util.InputField(
             label="管理番号 or ISBN", on_submit=lambda _: submit()
         )
         self.message = ft.Text("")
@@ -257,17 +260,17 @@ class CosmosInventory(ft.Column):
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 ft.ResponsiveRow(
                     [
-                        ft.Column(col=4, controls=[self.location]),
-                        ft.Column(col=4, controls=[self.category]),
+                        ft.Column(col={"xs": 6, "md": 4}, controls=[self.location]),
+                        ft.Column(col={"xs": 6, "md": 4}, controls=[self.category]),
                         ft.FilledButton(
                             "データ取得",
-                            col=2,
+                            col={"xs": 6, "md": 2},
                             icon=ft.Icons.DOWNLOAD,
                             on_click=lambda _: download(),
                         ),
                         ft.FilledButton(
                             "棚卸終了",
-                            col=2,
+                            col={"xs": 6, "md": 2},
                             icon=ft.Icons.PIN_END,
                             on_click=lambda _: confirm(),
                         ),

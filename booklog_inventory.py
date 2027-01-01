@@ -53,7 +53,7 @@ class BooklogInventory(ft.Column):
                 ],
                 value=state,
             )
-            row = util.BookListRow(cells)
+            row = util.BookListRow(cells, self.table)
             row.data = moved_from
             self.table.rows.append(row)
 
@@ -320,7 +320,7 @@ class BooklogInventory(ft.Column):
             util.update_dropdown_location(self.dropdown, self.categories, self.page)
 
         self.select_category = select_category
-        self.text = ft.TextField(
+        self.text = util.InputField(
             label="ISBN or ASIN", on_submit=lambda _: submit(), min_lines=1, max_lines=5
         )
         self.dropdown = util.create_dropdown_location(self.categories, "カテゴリ")
@@ -330,16 +330,16 @@ class BooklogInventory(ft.Column):
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 ft.ResponsiveRow(
                     [
-                        ft.Column(col=8, controls=[self.dropdown]),
+                        ft.Column(col={"xs": 12, "md": 8}, controls=[self.dropdown]),
                         ft.FilledButton(
                             "データ取得",
-                            col=2,
+                            col={"xs": 6, "md": 2},
                             icon=ft.Icons.DOWNLOAD,
                             on_click=lambda _: download(),
                         ),
                         ft.FilledButton(
                             "棚卸終了",
-                            col=2,
+                            col={"xs": 6, "md": 2},
                             icon=ft.Icons.PIN_END,
                             on_click=lambda _: confirm(),
                         ),

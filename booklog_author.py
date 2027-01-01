@@ -114,7 +114,7 @@ class BooklogAuthor(ft.Column):
                         util.open_error_dialog(self.page, error)
 
         self.search_book = submit
-        self.text = ft.TextField(
+        self.text = util.InputField(
             label="作者名 or ISBN or ASIN", on_submit=lambda _: submit()
         )
         scroller = util.ScrollColumn(ft.SelectionArea(self.table))

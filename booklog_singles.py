@@ -44,7 +44,8 @@ class BooklogSingles(ft.Column):
                 categories=[book["category"]],
             )
             row = util.BookListRow(
-                self.table.create_cells({**book, "author": names, "menu": menu})
+                self.table.create_cells({**book, "author": names, "menu": menu}),
+                self.table,
             )
             row.data = book["asin"]
             return row
@@ -152,7 +153,7 @@ class BooklogSingles(ft.Column):
 
         self.show = show
         self.refresh = refresh
-        self.text = ft.TextField(
+        self.text = util.InputField(
             label="書名 or ISBN or ASIN",
             on_change=on_change,
             on_submit=lambda _: show(False),
@@ -162,10 +163,10 @@ class BooklogSingles(ft.Column):
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 ft.ResponsiveRow(
                     [
-                        ft.Column(col=10, controls=[self.text]),
+                        ft.Column(col={"xs": 7, "md": 10}, controls=[self.text]),
                         ft.FilledButton(
                             "更新",
-                            col=2,
+                            col={"xs": 5, "md": 2},
                             icon=ft.Icons.REFRESH,
                             on_click=lambda _: show(True),
                         ),

@@ -169,18 +169,21 @@ class BooklogExlibris(ft.Column):
             text = "\t".join(map(lambda x: x.label.value, self.table.columns[1:-1]))
             for r in self.table.rows:
                 text += "\n" + "\t".join(map(lambda x: x.content.value, r.cells[1:-1]))
-            subprocess.run("clip", input=text, text=True)
+            if self.page.web:
+                self.page.set_clipboard(text)
+            else:
+                subprocess.run("clip", input=text, text=True)
             self.text.focus()
 
         self.search_book = search
-        self.text = ft.TextField(
+        self.text = util.InputField(
             label="書名 or ISBN or ASIN",
             on_submit=lambda _: submit(),
             min_lines=1,
             max_lines=5,
         )
         self.summary = ft.Text(
-            "検索履歴", col=10, theme_style=ft.TextThemeStyle.TITLE_LARGE
+            "検索履歴", col={"xs": 12, "md": 10}, theme_style=ft.TextThemeStyle.TITLE_LARGE
         )
         scroller = util.ScrollColumn(ft.SelectionArea(self.table))
         self.scroll_position = util.ScrollPosition(scroller)
@@ -194,13 +197,13 @@ class BooklogExlibris(ft.Column):
                         self.summary,
                         ft.FilledButton(
                             "コピー",
-                            col=1,
+                            col={"xs": 6, "md": 1},
                             icon=ft.Icons.COPY,
                             on_click=lambda _: copy(),
                         ),
                         ft.FilledButton(
                             "クリア",
-                            col=1,
+                            col={"xs": 6, "md": 1},
                             icon=ft.Icons.CLEAR,
                             on_click=lambda _: clear(),
                         ),

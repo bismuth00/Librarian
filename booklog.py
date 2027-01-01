@@ -12,6 +12,27 @@ from browser_window import BrowserSwitch, BrowserWindow
 from row_menu import RowMenu
 
 
+# 開いている画面すべてで使う、ブクログのブラウザと本棚
+shared = {}
+
+
+def open_booklog(config, wait):
+    """ログインしたブラウザと本棚を返す。ほかの画面が使っていれば、同じものを返す
+
+    待っている間に閉じられたり、ログインが切れたりしていれば直す。
+    OpenWaitDialog の中で呼ぶので、2 つの画面が同時に起動することはない。
+    """
+    browser = shared.get("browser")
+    if browser is None or not browser.is_driver_running():
+        browser = BrowserWindow()
+        shared["browser"] = browser
+        shared["shelf"] = author.Shelf(browser.driver, config["username"])
+    elif not browser.is_responding():
+        browser.restart()
+    util.login_booklog(config, browser, wait)
+    return browser, shared["shelf"]
+
+
 class Booklog(ft.Container):
     def __init__(self, page, config, wait):
         super().__init__()
@@ -19,16 +40,16 @@ class Booklog(ft.Container):
         self.config = config
         # build の中では進捗を表示できないので、時間のかかる処理はここで済ませる
         wait.status("ブクログにログイン中")
-        self.browser = BrowserWindow()
+        self.browser, self.shelf = open_booklog(config, wait)
         self.driver = self.browser.driver
-        util.login_booklog(self.config, self.browser, wait)
         wait.status("書棚の一覧を取得中")
         self.categories = util.get_book_categories(self.driver, self.config)
         wait.status("画面を準備中")
-        BrowserSwitch(self.page, self.browser, self.config)
+        if not page.web:
+            BrowserSwitch(self.page, self.browser, self.config)
 
     def build(self):
-        shelf = author.Shelf(self.driver, self.config["username"])
+        shelf = self.shelf
 
         def search_info(asin):
             """書籍情報のタブを開いて、asin の本を調べる"""
@@ -90,39 +111,46 @@ class Booklog(ft.Container):
             expand=True,
             is_secondary=True,
             tabs=[
-                ft.Tab(
+                util.create_tab(
+                    self.page,
                     text="書籍情報",
                     icon=ft.Icons.MENU_BOOK,
                     content=info,
                 ),
-                ft.Tab(
+                util.create_tab(
+                    self.page,
                     text="単巻一覧",
                     icon=ft.Icons.BOOK_OUTLINED,
                     content=singles,
                 ),
-                ft.Tab(
+                util.create_tab(
+                    self.page,
                     text="シリーズ一覧",
                     icon=ft.Icons.FORMAT_LIST_NUMBERED,
                     content=series_list,
                 ),
-                ft.Tab(
+                util.create_tab(
+                    self.page,
                     text="シリーズ検索",
                     icon=ft.Icons.COLLECTIONS_BOOKMARK,
                     content=series,
                 ),
-                ft.Tab(
+                util.create_tab(
+                    self.page,
                     text="作者検索",
                     icon=ft.Icons.PERSON_SEARCH,
                     content=authors,
                 ),
-                ft.Tab(
+                util.create_tab(
+                    self.page,
                     text="書棚変更",
                     icon=ft.Icons.LIBRARY_BOOKS,
                     content=BooklogLocation(
                         self.page, self.driver, self.categories, menu
                     ),
                 ),
-                ft.Tab(
+                util.create_tab(
+                    self.page,
                     text="棚卸",
                     icon=ft.Icons.MOVE_DOWN,
                     content=inventory,

@@ -60,7 +60,7 @@ class CosmosExlibris(ft.Column):
                     self.list.controls.append(tile)
             self.page.update()
 
-        self.text = ft.TextField(label="管理番号 or ISBN", on_change=change, on_submit=submit)
+        self.text = util.InputField(label="管理番号 or ISBN", on_change=change, on_submit=submit)
 
         self.table = util.BookTable(
             self.page, ["number", "class_id", "category", "title", "location", "menu"]
@@ -73,8 +73,8 @@ class CosmosExlibris(ft.Column):
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 ft.ResponsiveRow(
                     [
-                        ft.Column(col=4, controls=[self.text]),
-                        ft.Column(col=8, controls=[self.list]),
+                        ft.Column(col={"xs": 12, "md": 4}, controls=[self.text]),
+                        ft.Column(col={"xs": 12, "md": 8}, controls=[self.list]),
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
