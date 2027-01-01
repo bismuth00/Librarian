@@ -99,7 +99,7 @@ class BooklogSeriesList(ft.Column):
                     ),
                 }
             )
-            cells[5].content.tooltip = "\n".join(names)
+            cells[5].content.text.tooltip = "\n".join(names)
             # 出版されている巻数。すべて持っていれば、横に印を付ける
             cells[3].content = ft.Row(
                 [
@@ -173,7 +173,7 @@ class BooklogSeriesList(ft.Column):
                     count, text.value = volumes.describe(*found, entry, edit)
                     mark.visible = volumes.owns_all(item["group"], count)
                     mark.tooltip = "{}巻まですべて持っています".format(count)
-                    text = row.cells[4].content
+                    text = row.cells[4].content.text
                     text.value = shown["status"] if shown else ""
                     text.tooltip = "手動で変更しています" if edit else None
                     item["link"].data = entry["url"] if entry else ""

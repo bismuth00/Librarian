@@ -190,7 +190,7 @@ class BooklogSeries(ft.Column):
             )
             row = self.table.create_row({**book, "category": category, "menu": menu})
             if category == UNREGISTERED:
-                row.cells[4].content.color = ft.Colors.ERROR
+                row.cells[4].content.text.color = ft.Colors.ERROR
             self.table.rows.append(row)
 
         def load_shelf(wait):
