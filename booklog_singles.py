@@ -16,14 +16,17 @@ class BooklogSingles(ft.Column):
         self.page = page
         self.shelf = shelf
         self.menu = menu
-        self.books = None
+        self.items = None  # 本棚の本を volumes.group_shelf でまとめたもの
+        self.books = []
         self.applied = None  # 一覧に反映してある、入力欄の内容
         self.lock = threading.Lock()
 
     def on_open(self):
         """タブを開いたときに呼ばれる。まだ読み込んでいなければ、一覧を表示する"""
-        if self.books is None:
+        if self.items is None:
             self.show(False)
+        else:
+            self.refresh()
 
     def build(self):
         self.table = util.BookList(
@@ -40,9 +43,11 @@ class BooklogSingles(ft.Column):
                 author=names,
                 categories=[book["category"]],
             )
-            return util.BookListRow(
+            row = util.BookListRow(
                 self.table.create_cells({**book, "author": names, "menu": menu})
             )
+            row.data = book["asin"]
+            return row
 
         def apply():
             """入力欄の内容で一覧を絞り込む。見つからなければ、その理由を返す"""
@@ -77,7 +82,7 @@ class BooklogSingles(ft.Column):
         def on_change(_):
             # 速く打つと処理が重なるので、順番を待ってから、そのときの内容を 1 回だけ反映する
             with self.lock:
-                if self.books is None or self.text.value == self.applied:
+                if self.items is None or self.text.value == self.applied:
                     return
                 apply()
                 self.scroll_position.reset()
@@ -89,22 +94,44 @@ class BooklogSingles(ft.Column):
                 lambda current, total: wait.progress("冊を読み込みました", current, total)
             )
             known = manga_db.find_known([b["asin"] for b in books])
-            _, singles = volumes.split_shelf(books, known)
+            wait.status("出版されている巻数を確認中")
+            items = volumes.group_shelf(books, known)
             wait.status("一覧を表示中")
-            rows = [create_row(book) for book in singles]
             with self.lock:
-                self.books = singles
-                self.keys = [
-                    shelf_series.search_key(shelf_series.strip_label(b["title"]))
-                    for b in singles
-                ]
-                self.table.rows[:] = rows
+                self.items = items
+                self.table.rows.clear()
+                update_books()
+
+        def update_books():
+            """items のうち、単巻の本の行をそろえる。前からある行はそのまま使う"""
+            rows = {row.data: row for row in self.table.rows}
+            self.books = sorted(
+                (e["book"] for i in self.items if i["single"] for e in i["group"]),
+                key=lambda b: (*shelf_series.title_order(b["title"]), b["asin"]),
+            )
+            self.keys = [
+                shelf_series.search_key(shelf_series.strip_label(b["title"]))
+                for b in self.books
+            ]
+            self.table.rows[:] = [
+                rows.get(b["asin"]) or create_row(b) for b in self.books
+            ]
+
+        def refresh():
+            """タブを開き直したときに、その間に状態や巻数が変わった本を反映する"""
+            with self.lock:
+                singles = [item["single"] for item in self.items]
+                volumes.mark_singles(self.items)
+                if singles != [item["single"] for item in self.items]:
+                    update_books()
+                    apply()
+                    self.page.update()
 
         def show(reload):
             error = None
             with util.OpenWaitDialog(self.page, "単巻一覧取得中…") as wait:
                 try:
-                    if reload or self.books is None:
+                    if reload or self.items is None:
                         load(wait)
                     with self.lock:
                         error = apply()
@@ -124,6 +151,7 @@ class BooklogSingles(ft.Column):
                         util.open_error_dialog(self.page, error)
 
         self.show = show
+        self.refresh = refresh
         self.text = ft.TextField(
             label="書名 or ISBN or ASIN",
             on_change=on_change,

@@ -2,7 +2,6 @@ import threading
 import time
 from collections import Counter
 
-import added_volumes
 import book_volumes
 import flet as ft
 import manga_db
@@ -129,11 +128,16 @@ class BooklogSeriesList(ft.Column):
 
         def update_options():
             """状態で絞り込む欄の選択肢に付けた、シリーズの数を更新する"""
-            counts = Counter(status_of(row) for row in self.table.rows)
-            options = [(STATUS_ALL, "すべて", len(self.table.rows))]
+            shown = [
+                (item, row)
+                for item, row in zip(self.series or [], self.table.rows)
+                if not item["single"]
+            ]
+            counts = Counter(status_of(row) for _, row in shown)
+            options = [(STATUS_ALL, "すべて", len(shown))]
             options += [(s, s, counts[s]) for s in manga_status.ALL_STATUSES]
             options.append((STATUS_NONE, STATUS_LABELS[STATUS_NONE], counts[STATUS_NONE]))
-            edited = sum(item["edited"] for item in self.series or [])
+            edited = sum(item["edited"] for item, _ in shown)
             options.append((STATUS_EDITED, STATUS_LABELS[STATUS_EDITED], edited))
             texts = {key: "{} ({})".format(text, count) for key, text, count in options}
             if texts == self.status.data:
@@ -154,24 +158,13 @@ class BooklogSeriesList(ft.Column):
 
             only を渡すと、そのシリーズの行だけに反映し、絞り込む欄の数は変えない。
             """
-            cache = manga_status.load_cache()
-            saved = volumes.load_cache()
-            edits = series_edits.load()
-            added = added_volumes.load()
+            loaded = volumes.load_saved()
             with self.lock:
                 for item, row in zip(self.series, self.table.rows):
                     if only is not None and item is not only:
                         continue
-                    entry = manga_status.find_saved(item["asins"], cache)
-                    edit = series_edits.find(item["asins"], edits)
-                    found = (
-                        max(
-                            item["volumes"] or 0,
-                            volumes.find_saved(item["asins"], saved),
-                            added_volumes.last(item["asins"], added),
-                        ),
-                        item["edition"],
-                    )
+                    *found, entry, edit = volumes.collect(item, loaded)
+                    item["single"] = volumes.is_single(item, *found, entry, edit)
                     item["edited"] = edit is not None
                     item["auto"] = (
                         entry["status"] if entry else "",
@@ -196,10 +189,12 @@ class BooklogSeriesList(ft.Column):
 
         def refresh():
             """タブを開き直したときに、その間のシリーズ検索の結果を反映する"""
+            singles = [item["single"] for item in self.series]
             update_statuses()
             with self.lock:
-                # 状態が変わったシリーズがあるかもしれないので、絞り込みをやり直す
-                if self.status.value != STATUS_ALL:
+                # 状態が変わったシリーズや、単巻になった本があるかもしれないので、絞り込みをやり直す
+                changed = singles != [item["single"] for item in self.series]
+                if changed or self.status.value != STATUS_ALL:
                     apply()
                     self.page.update()
 
@@ -209,7 +204,7 @@ class BooklogSeriesList(ft.Column):
                 e["book"]["asin"]
                 for item in found
                 for e in item["group"]
-                if e["number"] is None
+                if e["number"] is None and not item["single"]
             ]
             if not unknown:
                 return
@@ -223,7 +218,7 @@ class BooklogSeriesList(ft.Column):
                     filled = True
             # 調べている間に「更新」で読み込み直していたら、新しい一覧のほうに任せる
             if filled and self.series is found:
-                update_statuses()
+                refresh()
 
         def check_statuses(found, shelf_asins):
             """状態が未確認のシリーズを裏で順に調べ、分かったものから一覧に反映する
@@ -247,7 +242,7 @@ class BooklogSeriesList(ft.Column):
                 unknown = [
                     item
                     for item, row in zip(found, self.table.rows)
-                    if status_of(row) == STATUS_NONE
+                    if status_of(row) == STATUS_NONE and not item["single"]
                 ]
             checked = 0
             failures = 0  # 続けて調べられなかった数
@@ -297,8 +292,10 @@ class BooklogSeriesList(ft.Column):
         def search(asin, name):
             """シリーズ名の一部か、シリーズに含まれる本で絞り込む"""
             if asin:
-                return [asin in s["asins"] for s in self.series]
-            return shelf_series.match_keys(name, self.keys)
+                matches = [asin in s["asins"] for s in self.series]
+            else:
+                matches = shelf_series.match_keys(name, self.keys)
+            return [m and not s["single"] for m, s in zip(matches, self.series)]
 
         def apply():
             """入力欄と状態の欄の内容で一覧を絞り込む。見つからなければ、その理由を返す"""
@@ -319,7 +316,7 @@ class BooklogSeriesList(ft.Column):
                             asin or name
                         )
                 else:
-                    matches = [True] * len(self.series)
+                    matches = [not s["single"] for s in self.series]
             except RuntimeError as e:
                 error = str(e)
             if status != STATUS_ALL:
@@ -379,7 +376,8 @@ class BooklogSeriesList(ft.Column):
                         )
                         known = manga_db.find_known([b["asin"] for b in books])
                         wait.status("出版されている巻数を確認中")
-                        found, _ = volumes.split_shelf(books, known)
+                        # あとで単巻になったり戻ったりするので、単巻も入れておき、表示だけを省く
+                        found = volumes.group_shelf(books, known)
                         shelf_asins = {b["asin"] for b in books}
                         wait.status("一覧を表示中")
                         rows = [create_row(item) for item in found]
