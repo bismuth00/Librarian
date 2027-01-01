@@ -51,7 +51,8 @@ class BooklogSeriesList(ft.Column):
         )
         self.table.labels[1].value = "シリーズ名"
         self.table.labels[3].tooltip = (
-            "出版されている巻数です。「〜30」は30巻まで確認できたもので、さらに出ているかもしれません。\n"
+            "出版されている巻数です。「〜30」は30巻まで確認できたもので、さらに出るかもしれません。\n"
+            "完結か未完で終わったシリーズには、「〜」を付けません。\n"
             "チェックは、その巻まですべて持っている印です"
         )
         self.table.labels[4].tooltip = (
