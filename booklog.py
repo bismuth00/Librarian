@@ -63,7 +63,7 @@ class Booklog(ft.Container):
             open_inventory,
         )
         info = BooklogExlibris(
-            self.page, self.driver, menu.without("search_info")
+            self.page, self.driver, shelf, menu.without("search_info")
         )
         series_list = BooklogSeriesList(
             self.page, shelf, menu.without("search_list")

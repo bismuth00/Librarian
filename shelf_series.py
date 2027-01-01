@@ -99,6 +99,39 @@ def title_order(title):
     return search_key(name), -1 if number is None else number, title
 
 
+def strip_label(title):
+    """書名の末尾のレーベルを除く。「(3)」のような、かっこの中の巻は残す"""
+    title = unicodedata.normalize("NFKC", title).strip()
+    while (m := LABEL.search(title)) and m.start() and not IN_PARENS.fullmatch(title):
+        title = title[: m.start()]
+    return title
+
+
+def find_books_by_title(query, books):
+    """書名に query を含む本を、書名と巻の順に返す
+
+    レーベルだけに含まれる本は除く。「ジャンプ」で、ジャンプコミックスの本がすべて
+    見つかってしまうため。レーベルまで含めて書いた書名では見つかる。
+    """
+    key = search_key(unicodedata.normalize("NFKC", query).strip())
+    # 「キングダム 6」で、60巻台の本が見つからないようにする
+    pattern = re.compile(re.escape(key) + (r"(?!\d)" if key[-1:].isdigit() else ""))
+
+    def contains(title):
+        m = pattern.search(search_key(unicodedata.normalize("NFKC", title)))
+        return m and m.start() < len(search_key(strip_label(title)))
+
+    found = [b for b in books if contains(b["title"])] if key else []
+    name, number = split_title(query)
+    if not found and number is not None:
+        # 「キングダム 第6巻」のように、巻の書き方が本棚の書名と違うとき
+        for book in books:
+            book_name, book_number = split_title(book["title"])
+            if book_number == number and search_key(name) in search_key(book_name):
+                found.append(book)
+    return sorted(found, key=lambda b: (*title_order(b["title"]), b["asin"]))
+
+
 def to_entry(book, known):
     """本棚の本に、シリーズ名と巻を付ける。書名で巻が分からなければ、PCのデータの巻を使う"""
     name, volume = split_volume(book["title"])
