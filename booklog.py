@@ -96,14 +96,14 @@ class Booklog(ft.Container):
                     content=info,
                 ),
                 ft.Tab(
-                    text="シリーズ一覧",
-                    icon=ft.Icons.FORMAT_LIST_NUMBERED,
-                    content=series_list,
-                ),
-                ft.Tab(
                     text="単巻一覧",
                     icon=ft.Icons.BOOK_OUTLINED,
                     content=singles,
+                ),
+                ft.Tab(
+                    text="シリーズ一覧",
+                    icon=ft.Icons.FORMAT_LIST_NUMBERED,
+                    content=series_list,
                 ),
                 ft.Tab(
                     text="シリーズ検索",
