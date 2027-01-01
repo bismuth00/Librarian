@@ -88,6 +88,7 @@ class BooklogSeries(ft.Column):
             tight=True,
             visible=False,
         )
+        self.authors = ""  # 表示しているシリーズの作者名
         self.author = ft.Text(
             theme_style=ft.TextThemeStyle.TITLE_MEDIUM, selectable=True, visible=False
         )
@@ -176,6 +177,7 @@ class BooklogSeries(ft.Column):
             menu = self.menu.create(
                 asin=book["asin"],
                 title=book["title"],
+                author=self.authors,
                 categories=[category],
                 items=items,
             )
@@ -473,17 +475,17 @@ class BooklogSeries(ft.Column):
                     with self.lock:
                         self.shown += 1
                         number = self.shown
+                        self.authors = "、".join(
+                            shelf_series.list_authors(added_volumes.drop(books), group)
+                        )
+                        self.author.value = "作者: " + self.authors
+                        self.author.visible = bool(self.authors)
                         show(books, registered, shelf)
                         self.scroll_position.reset()
                         self.banner.show(note or "", ft.Icons.INFO_OUTLINE)
                         # 前に調べた結果があれば、古くても先に表示しておく
                         self.members = members = same_series + asins
                         self.title, self.found = title, counted
-                        authors = shelf_series.list_authors(
-                            added_volumes.drop(books), group
-                        )
-                        self.author.value = "作者: " + "、".join(authors)
-                        self.author.visible = bool(authors)
                         show_status(manga_status.find_saved(members))
                         last = volumes.find_last(
                             *count_volumes(),

@@ -1,6 +1,7 @@
 from returns.pipeline import is_successful
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.select import Select
+import author
 import flet as ft
 import re
 import time
@@ -66,6 +67,7 @@ class BooklogLocation(ft.Column):
                         menu = self.menu.create(
                             asin=book["asin"],
                             title=book["title"],
+                            author="、".join(author.split_authors(book["authors"])),
                             categories=[book["category"], category_val],
                         )
                         self.table.rows.insert(
