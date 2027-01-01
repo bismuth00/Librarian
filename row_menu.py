@@ -18,7 +18,7 @@ class RowMenu:
 
     search_list などは、メニューを選んだときに呼ぶ関数。渡さなければ、その項目は出さない。
     search_info(asin): 「書籍情報」で検索する
-    search_list(asin, title): 「シリーズ情報」の一覧を絞り込む
+    search_list(asin, title): 「シリーズ一覧」の一覧を絞り込む
     search_series(asins): 「シリーズ検索」で検索する
     search_author(asin): 「作者検索」で検索する
     open_inventory(category): 「棚卸」を開いてカテゴリを選ぶ
@@ -79,7 +79,7 @@ class RowMenu:
         if title and asins:
             add_tab(
                 ft.Icons.FORMAT_LIST_NUMBERED,
-                "シリーズ情報で検索",
+                "シリーズ一覧で検索",
                 self.search_list,
                 asins[0],
                 title,

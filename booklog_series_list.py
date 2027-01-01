@@ -1,4 +1,3 @@
-import re
 import threading
 from collections import Counter
 
@@ -218,12 +217,7 @@ class BooklogSeriesList(ft.Column):
             """シリーズ名の一部か、シリーズに含まれる本で絞り込む"""
             if asin:
                 return [asin in s["asins"] for s in self.series]
-            matches = [shelf_series.search_key(name) in key for key in self.keys]
-            # 「きんg」のような、ローマ字で入力している途中の文字は除いて探す
-            typing = re.fullmatch(r"(.*[ぁ-ゖァ-ヺー])[a-zA-Z]{1,3}", name)
-            if typing and not any(matches):
-                return search(None, typing[1])
-            return matches
+            return shelf_series.match_keys(name, self.keys)
 
         def apply():
             """入力欄と状態の欄の内容で一覧を絞り込む。見つからなければ、その理由を返す"""
@@ -292,7 +286,7 @@ class BooklogSeriesList(ft.Column):
 
         def show(reload):
             error = None
-            with util.OpenWaitDialog(self.page, "シリーズ情報取得中…") as wait:
+            with util.OpenWaitDialog(self.page, "シリーズ一覧取得中…") as wait:
                 try:
                     if reload or self.series is None:
                         wait.status("本棚を確認中")
@@ -302,13 +296,9 @@ class BooklogSeriesList(ft.Column):
                             )
                         )
                         known = manga_db.find_known([b["asin"] for b in books])
-                        found = shelf_series.group_books(books, known)
                         wait.status("出版されている巻数を確認中")
+                        found, _ = volumes.split_shelf(books, known)
                         shelf_asins = {b["asin"] for b in books}
-                        for item in found:
-                            item["volumes"], item["edition"] = volumes.find(
-                                item["group"], shelf_asins
-                            )
                         wait.status("一覧を表示中")
                         rows = [create_row(item) for item in found]
                         with self.lock:
@@ -327,11 +317,11 @@ class BooklogSeriesList(ft.Column):
                     if not reload:
                         self.scroll_position.reset()
                 except Exception as e:
-                    print("シリーズ情報エラー:", type(e).__name__, e)
+                    print("シリーズ一覧エラー:", type(e).__name__, e)
                     error = (
                         str(e)
                         if isinstance(e, RuntimeError)
-                        else "シリーズ情報の取得に失敗しました"
+                        else "シリーズ一覧の取得に失敗しました"
                     )
                 finally:
                     self.text.focus()

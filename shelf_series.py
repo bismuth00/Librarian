@@ -249,8 +249,8 @@ def choose_title(names):
     return title
 
 
-def group_books(shelf, known):
-    """2 冊以上あるシリーズを、冊数の多い順に返す"""
+def group_books(groups):
+    """group_shelf のまとまりを、シリーズの一覧の形にして、冊数の多い順に返す"""
     result = [
         {
             "title": choose_title([e["name"] for e in group]),
@@ -260,10 +260,19 @@ def group_books(shelf, known):
             "asins": [e["book"]["asin"] for e in group],
             "group": group,
         }
-        for group in group_shelf(shelf, known)
-        if len(group) > 1
+        for group in groups
     ]
     return sorted(result, key=lambda s: (-s["count"], name_key(s["title"])))
+
+
+def match_keys(name, keys):
+    """search_key で作った keys のそれぞれに、name が含まれるかどうかを返す"""
+    matches = [search_key(name) in key for key in keys]
+    # 「きんg」のような、ローマ字で入力している途中の文字は除いて探す
+    typing = re.fullmatch(r"(.*[ぁ-ゖァ-ヺー])[a-zA-Z]{1,3}", name)
+    if typing and not any(matches):
+        return match_keys(typing[1], keys)
+    return matches
 
 
 def find_group(asin, books, groups):
@@ -358,7 +367,7 @@ def add_shelf_candidates(name, candidates, groups, choose):
 
 
 def add_owned(asin, books, groups, shelf_asins):
-    """検索結果に入る本棚の本を、シリーズ情報のまとめ方にそろえて返す
+    """検索結果に入る本棚の本を、シリーズ一覧のまとめ方にそろえて返す
 
     同じシリーズの本のうち入っていないものを加え、別のシリーズの本は除く。
     """

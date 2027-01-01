@@ -8,6 +8,7 @@ PCに保存した漫画のデータと、持っている本の巻から数える
 import re
 import time
 
+import added_volumes
 import cloud_store
 import manga_db
 import manga_status
@@ -54,6 +55,40 @@ def find(group, shelf_asins):
     books = shelf_series.add_owned(asins[0], books, [group], shelf_asins)
     names = [e["book"]["title"] for e in group] + [b["label"] for b in books]
     return count(books, group), any(EDITION.search(n) for n in names)
+
+
+def split_shelf(shelf, known):
+    """本棚の本を、シリーズと単巻に分ける。(シリーズのリスト, 単巻の本のリスト) を返す
+
+    1冊しか持っていなくても、書名に巻があるか、2巻以上出ていれば、シリーズとみなす。
+    シリーズは shelf_series.group_books の形に、find の結果を加えたもの。
+    """
+    shelf_asins = {b["asin"] for b in shelf}
+    cache = manga_status.load_cache()
+    saved = load_cache()
+    edits = series_edits.load()
+    added = added_volumes.load()
+    found = []
+    singles = []
+    for item in shelf_series.group_books(shelf_series.group_shelf(shelf, known)):
+        asins = item["asins"]
+        item["volumes"], item["edition"] = find(item["group"], shelf_asins)
+        if item["count"] == 1:
+            book = item["group"][0]["book"]
+            last = max(
+                item["volumes"] or 0,
+                find_saved(asins, saved),
+                added_volumes.last(asins, added),
+            )
+            entry = manga_status.find_saved(asins, cache)
+            edit = series_edits.find(asins, edits)
+            last, _ = describe(last, item["edition"], entry, edit)
+            if last < 2 and shelf_series.split_title(book["title"])[1] is None:
+                singles.append(book)
+                continue
+        found.append(item)
+    singles.sort(key=lambda b: (*shelf_series.title_order(b["title"]), b["asin"]))
+    return found, singles
 
 
 def describe(volumes, edition, entry, edit=None):

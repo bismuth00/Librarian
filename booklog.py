@@ -7,6 +7,7 @@ from booklog_location import BooklogLocation
 from booklog_inventory import BooklogInventory
 from booklog_series import BooklogSeries
 from booklog_series_list import BooklogSeriesList
+from booklog_singles import BooklogSingles
 from browser_window import BrowserSwitch, BrowserWindow
 from row_menu import RowMenu
 
@@ -35,7 +36,7 @@ class Booklog(ft.Container):
             info.search_book(asin)
 
         def search_list(asin, title):
-            """シリーズ情報のタブを開いて、asin の本のシリーズに絞り込む"""
+            """シリーズ一覧のタブを開いて、asin の本のシリーズに絞り込む"""
             series_list.request_search(asin, title)
             util.open_tab(self.content, series_list)
 
@@ -68,6 +69,8 @@ class Booklog(ft.Container):
         series_list = BooklogSeriesList(
             self.page, shelf, menu.without("search_list")
         )
+        # この一覧の本は、シリーズ一覧には出てこない
+        singles = BooklogSingles(self.page, shelf, menu.without("search_list"))
         series = BooklogSeries(
             self.page, self.driver, shelf, menu.without("search_series")
         )
@@ -93,9 +96,14 @@ class Booklog(ft.Container):
                     content=info,
                 ),
                 ft.Tab(
-                    text="シリーズ情報",
+                    text="シリーズ一覧",
                     icon=ft.Icons.FORMAT_LIST_NUMBERED,
                     content=series_list,
+                ),
+                ft.Tab(
+                    text="単巻一覧",
+                    icon=ft.Icons.BOOK_OUTLINED,
+                    content=singles,
                 ),
                 ft.Tab(
                     text="シリーズ検索",
