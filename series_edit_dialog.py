@@ -52,6 +52,10 @@ def open_dialog(page, title, asins, auto_status, auto_volumes, on_saved):
         # 自動は、状態を指定していないものとして保存する
         if new_status == AUTO:
             new_status = ""
+        # Firestore への保存には少し時間がかかるので、その間は押せないようにする
+        for button in dialog.actions:
+            button.disabled = True
+        page.update()
         try:
             series_edits.save(asins, new_status, int(new_count or 0))
         except RuntimeError as e:

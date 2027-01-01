@@ -1,0 +1,9 @@
+flet[desktop]==0.28.3
+google-cloud-firestore==2.34.3
+numpy==2.5.5
+opencv-python==4.11.0.86
+pillow==11.1.0
+pyocr==0.8.5
+requests==2.34.2
+returns==0.25.0
+selenium==4.32.0
