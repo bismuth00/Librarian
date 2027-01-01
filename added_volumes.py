@@ -4,6 +4,7 @@
 """
 
 import cloud_store
+import manga_db
 import manga_status
 
 
@@ -58,9 +59,24 @@ def last(asins, entries):
     )
 
 
-def fill(books):
-    """シリーズの検索結果に、手で加えた巻を加えて返す。あとからデータに入った巻は加えない"""
+def fill(books, keep):
+    """シリーズの検索結果に、手で加えた巻を加えて返す。あとからデータに入った巻は加えない
+
+    同じ巻に特装版しかなければ、特装版と入れ替える。keep の ASIN の本は入れ替えない。
+    """
     asins = {b["asin"] for b in books}
+    by_number = {
+        e["number"]: e["asin"]
+        for e in load()
+        if manga_status.is_same_series(e["asins"], asins)
+    }
+    books = [
+        b
+        for b in books
+        if by_number.get(b["number"], b["asin"]) == b["asin"]
+        or b["asin"] in keep
+        or not manga_db.is_special(b)
+    ]
     numbers = {b["number"] for b in books}
     added = [
         {
