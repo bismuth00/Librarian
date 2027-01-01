@@ -101,7 +101,7 @@ class Booklog(ft.Container):
                     content=series_list,
                 ),
                 ft.Tab(
-                    text="シリーズ外の本",
+                    text="単巻",
                     icon=ft.Icons.BOOK_OUTLINED,
                     content=singles,
                 ),

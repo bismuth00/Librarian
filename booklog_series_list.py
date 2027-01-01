@@ -296,13 +296,9 @@ class BooklogSeriesList(ft.Column):
                             )
                         )
                         known = manga_db.find_known([b["asin"] for b in books])
-                        found = shelf_series.group_books(books, known)
                         wait.status("出版されている巻数を確認中")
+                        found, _ = volumes.split_shelf(books, known)
                         shelf_asins = {b["asin"] for b in books}
-                        for item in found:
-                            item["volumes"], item["edition"] = volumes.find(
-                                item["group"], shelf_asins
-                            )
                         wait.status("一覧を表示中")
                         rows = [create_row(item) for item in found]
                         with self.lock:

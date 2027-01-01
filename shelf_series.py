@@ -249,8 +249,8 @@ def choose_title(names):
     return title
 
 
-def group_books(shelf, known):
-    """2 冊以上あるシリーズを、冊数の多い順に返す"""
+def group_books(groups):
+    """group_shelf のまとまりを、シリーズの一覧の形にして、冊数の多い順に返す"""
     result = [
         {
             "title": choose_title([e["name"] for e in group]),
@@ -260,16 +260,9 @@ def group_books(shelf, known):
             "asins": [e["book"]["asin"] for e in group],
             "group": group,
         }
-        for group in group_shelf(shelf, known)
-        if len(group) > 1
+        for group in groups
     ]
     return sorted(result, key=lambda s: (-s["count"], name_key(s["title"])))
-
-
-def find_singles(shelf, known):
-    """group_books に入らない、同じシリーズの本がほかに本棚にない本を、書名の順に返す"""
-    groups = [group for group in group_shelf(shelf, known) if len(group) == 1]
-    return sorted(groups, key=lambda g: title_order(g[0]["book"]["title"]))
 
 
 def match_keys(name, keys):
