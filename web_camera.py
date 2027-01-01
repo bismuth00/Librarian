@@ -21,6 +21,9 @@ RESTART_SECONDS = 3
 
 
 class WebCamera(IsbnScanner):
+    # スマートフォンの小さな映像の下でも、1 行に収まる長さにする
+    ENTERED = "✓ {}"
+
     def __init__(self, page, get_view):
         super().__init__(page, get_view)
         self.detector = cv2.barcode.BarcodeDetector()

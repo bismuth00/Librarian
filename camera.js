@@ -42,8 +42,8 @@
     #scan-view.read { outline: 4px solid #4caf50; outline-offset: -4px; }
     #scan-size { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 4px;
       box-sizing: border-box; border-radius: 4px; background: #0008; stroke: #fff; stroke-width: 2; fill: none; }
-    #scan-status { padding: 6px 8px; line-height: 1.3; }
-    #scan-panel.large #scan-status { padding: 8px 12px; min-height: 2.6em; }
+    #scan-status { padding: 6px 4px; line-height: 1.3; font-size: 12px; text-align: center; }
+    #scan-panel.large #scan-status { padding: 8px 12px; min-height: 2.6em; font-size: 13px; text-align: left; }
     #scan-panel:not(.large) #scan-status.guide { display: none; }
   `;
   document.head.append(style);
