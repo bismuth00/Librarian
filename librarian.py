@@ -17,6 +17,7 @@ import series_edits
 import util
 import volumes
 import web
+import web_camera
 from booklog import Booklog
 from cosmos import Cosmos
 
@@ -82,8 +83,9 @@ def main(page: ft.Page):
             tab = tabs.tabs[tabs.selected_index].content.content
             return tab.tabs[tab.selected_index].content
 
-        # この PC につないだカメラなので、ほかの端末では使わない
-        camera_panel = None if page.web else camera.CameraPanel(page, get_view)
+        # ほかの端末では、その端末のカメラを使う
+        scanner = web_camera.WebCamera if page.web else camera.CameraPanel
+        camera_panel = scanner(page, get_view)
         focus = key_focus.KeyFocus(
             page, [tab.content for group in groups for tab in group.tabs], get_view
         )
@@ -99,7 +101,7 @@ def main(page: ft.Page):
             focus.focus()
             view = get_view()
             # 検索ボタンなど、コードからタブを開いたときは None が渡される
-            if e is None and camera_panel:
+            if e is None:
                 camera_panel.skip_seen(view)
             if opened is not view:
                 # 離れたタブの表示が消えてから指示しておくと、次に開いたときに

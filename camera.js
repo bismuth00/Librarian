@@ -1,0 +1,200 @@
+// 端末のカメラの映像を PC に送り、読み取った ISBN を、開いているタブに入力する。
+// Flet の画面は 1 枚の絵として描かれるので、その上に重ねて表示する。
+(() => {
+  const ASPECT = 4 / 3;
+  const SEND_WIDTH = 960; // 送る画像の幅の上限
+  const INTERVAL = 200; // 送る間隔の下限(ミリ秒)
+  const IDLE = 3 * 60 * 1000; // 何も読み取らないまま過ぎたら、通信量を抑えるために止める
+  const GUIDE = "バーコードを大きく映してください。ない本は、ISBN の文字を中央に";
+
+  const style = document.createElement("style");
+  style.textContent = `
+    #scan-button { position: fixed; z-index: 10; top: 10px; right: 8px; height: 36px; padding: 0 14px;
+      border: 1px solid #73777f; border-radius: 18px; background: #f8f9ff; color: #36618e;
+      font: 14px sans-serif; cursor: pointer; }
+    #scan-button[aria-pressed="true"] { background: #36618e; color: #fff; border-color: #36618e; }
+    #scan-panel { position: fixed; z-index: 10; right: 8px; bottom: 8px; width: min(320px, 65vw);
+      border-radius: 8px; overflow: hidden; background: #e1e2e8; color: #191c20;
+      box-shadow: 0 2px 12px #0008; font: 13px sans-serif; }
+    #scan-panel[hidden] { display: none; }
+    #scan-view { position: relative; aspect-ratio: ${ASPECT}; background: #000; }
+    #scan-view video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    #scan-view.read { outline: 4px solid #4caf50; outline-offset: -4px; }
+    #scan-status { padding: 8px 12px; min-height: 2.6em; line-height: 1.3; }
+  `;
+  document.head.append(style);
+
+  const button = document.createElement("button");
+  button.id = "scan-button";
+  button.type = "button";
+  button.textContent = "カメラ";
+  button.setAttribute("aria-pressed", "false");
+  const panel = document.createElement("div");
+  panel.id = "scan-panel";
+  panel.hidden = true;
+  const view = document.createElement("div");
+  view.id = "scan-view";
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true; // iPhone で全画面にならないようにする
+  const status = document.createElement("div");
+  status.id = "scan-status";
+  status.setAttribute("role", "status");
+  view.append(video);
+  panel.append(view, status);
+  document.body.append(button, panel);
+
+  const canvas = document.createElement("canvas");
+  let run = 0; // つけ直すたびに増やし、前の処理を終わらせる
+  let on = false;
+  let stream = null;
+  let audio = null;
+
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function beep() {
+    if (navigator.vibrate) navigator.vibrate(80);
+    if (!audio) return;
+    const tone = audio.createOscillator();
+    const gain = audio.createGain();
+    tone.frequency.value = 1200;
+    gain.gain.value = 0.2;
+    tone.connect(gain).connect(audio.destination);
+    tone.start();
+    tone.stop(audio.currentTime + 0.12);
+    view.classList.add("read");
+    setTimeout(() => view.classList.remove("read"), 600);
+  }
+
+  // 画面に見えている範囲だけを JPEG にする
+  function capture() {
+    const w = video.videoWidth;
+    const h = video.videoHeight;
+    const width = Math.min(w, h * ASPECT);
+    const height = width / ASPECT;
+    const scale = Math.min(1, SEND_WIDTH / width);
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    canvas.getContext("2d").drawImage(
+      video, (w - width) / 2, (h - height) / 2, width, height, 0, 0, canvas.width, canvas.height);
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.7));
+  }
+
+  async function send(image) {
+    const session = sessionStorage.getItem("_flet_session_id") || "";
+    const response = await fetch("camera?session=" + encodeURIComponent(session), {
+      method: "POST",
+      body: image,
+      signal: AbortSignal.timeout(10000),
+    });
+    if (response.status === 401) throw new Error("ページを読み込み直して、暗証番号を入れてください");
+    if (!response.ok) throw new Error("PC の準備ができるのを待っています");
+    return response.json();
+  }
+
+  async function loop(id) {
+    let count = null;
+    let active = Date.now();
+    while (run === id) {
+      const started = Date.now();
+      if (started - active > IDLE) {
+        stop();
+        panel.hidden = false;
+        status.textContent = "3分間読み取りがなかったので、カメラを止めました";
+        return;
+      }
+      if (video.videoWidth) {
+        try {
+          const image = await capture();
+          const result = await send(image);
+          if (run !== id) return;
+          if (count !== null && result.count > count) {
+            active = Date.now();
+            beep();
+          }
+          count = result.count;
+          status.textContent = result.status || GUIDE;
+        } catch (e) {
+          if (run !== id) return;
+          // fetch のエラーは英語なので、そのまま出さない
+          status.textContent = e.constructor === Error ? e.message : "PC とつながりません";
+          await wait(1000);
+        }
+      }
+      await wait(Math.max(0, INTERVAL - (Date.now() - started)));
+    }
+  }
+
+  function release() {
+    run += 1;
+    if (stream) stream.getTracks().forEach((track) => track.stop());
+    stream = null;
+    video.srcObject = null;
+  }
+
+  async function open() {
+    release();
+    const id = run;
+    panel.hidden = false;
+    status.textContent = "カメラを準備中…";
+    if (!navigator.mediaDevices) {
+      status.textContent = "カメラを使うには、https:// で始まるアドレスで開いてください";
+      return;
+    }
+    let opened;
+    try {
+      opened = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          advanced: [{ focusMode: "continuous" }],
+        },
+      });
+    } catch (e) {
+      if (run !== id) return;
+      status.textContent =
+        e.name === "NotAllowedError"
+          ? "カメラが許可されていません。ブラウザの設定で、このページのカメラを許可してください"
+          : "カメラを開けません。ほかのアプリで使っていないか確認してください";
+      return;
+    }
+    // 準備している間に止められたとき
+    if (run !== id) {
+      opened.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    stream = opened;
+    video.srcObject = stream;
+    video.play().catch(() => {});
+    loop(id);
+  }
+
+  function stop() {
+    on = false;
+    button.setAttribute("aria-pressed", "false");
+    panel.hidden = true;
+    release();
+  }
+
+  button.addEventListener("click", () => {
+    if (on) {
+      stop();
+      return;
+    }
+    on = true;
+    button.setAttribute("aria-pressed", "true");
+    // 音は、ボタンを押したときに準備しないと鳴らせない
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+    open();
+  });
+
+  // ほかのアプリに切り替えている間は止め、戻ったらつけ直す
+  document.addEventListener("visibilitychange", () => {
+    if (!on) return;
+    if (document.hidden) release();
+    else open();
+  });
+})();
