@@ -16,7 +16,9 @@ import math
 import os
 import secrets
 import socket
+import shutil
 import sys
+import tempfile
 import threading
 import time
 from urllib.parse import parse_qs
@@ -24,6 +26,7 @@ from urllib.parse import parse_qs
 import requests
 
 import util
+import web_camera
 
 # 暗証番号を確かめるための値。このファイルがあれば、ブラウザで使う設定が済んでいる
 SETTINGS_FILE = "web.json"
@@ -40,6 +43,9 @@ MAX_BODY = 4096
 NOTICE_SECONDS = 60
 # ホーム画面に加えるときに、ブラウザがログインの印を付けずに読み込むもの。アプリの名前とアイコンだけが入っている
 PUBLIC_PATHS = ("/manifest.json", "/favicon.png", "/icons/")
+CAMERA_PATH = "/camera"  # 端末のカメラの映像を受け取る
+CAMERA_SCRIPT = "camera.js"
+MAX_IMAGE = 2 * 1024 * 1024
 WINDOW_PATH = "/open-window"  # 動いているアプリに、ウィンドウを開いてもらう
 
 LOGIN_PAGE = """<!DOCTYPE html>
@@ -168,6 +174,8 @@ class PinGate:
         elif request == ("POST", WINDOW_PATH):
             self.open_window()
             response = Response(status_code=204)
+        elif request == ("POST", CAMERA_PATH):
+            response = await self.read_image(scope, receive)
         else:
             await self.app(scope, receive, send)
             return
@@ -182,16 +190,39 @@ class PinGate:
             headers={"Cache-Control": "no-store"},
         )
 
-    async def login(self, scope, receive):
-        from starlette.concurrency import run_in_threadpool
+    async def read_body(self, scope, receive, limit):
+        """送られた内容を返す。limit より長ければ None を返す"""
         from starlette.requests import Request
-        from starlette.responses import RedirectResponse
 
         body = b""
         async for chunk in Request(scope, receive).stream():
             body += chunk
-            if len(body) > MAX_BODY:
-                return self.login_page("暗証番号が長すぎます", 413)
+            if len(body) > limit:
+                return None
+        return body
+
+    async def read_image(self, scope, receive):
+        """端末のカメラの 1 コマから ISBN を読み取り、その端末で開いているタブに入力する"""
+        from starlette.concurrency import run_in_threadpool
+        from starlette.requests import Request
+        from starlette.responses import JSONResponse, Response
+
+        session = Request(scope).query_params.get("session", "")
+        scanner = web_camera.scanners.get(session)
+        if scanner is None:
+            return Response(status_code=404)
+        image = await self.read_body(scope, receive, MAX_IMAGE)
+        if image is None:
+            return Response(status_code=413)
+        return JSONResponse(await run_in_threadpool(scanner.read, image))
+
+    async def login(self, scope, receive):
+        from starlette.concurrency import run_in_threadpool
+        from starlette.responses import RedirectResponse
+
+        body = await self.read_body(scope, receive, MAX_BODY)
+        if body is None:
+            return self.login_page("暗証番号が長すぎます", 413)
         pin = parse_qs(body.decode("utf-8", "replace")).get("pin", [""])[0].strip()
         error = await run_in_threadpool(self.check_pin, pin)
         if error:
@@ -276,6 +307,28 @@ class Reconnect:
             self.page.launch_url("/", web_window_name="_self")
 
 
+def create_assets():
+    """Flet のページにカメラのスクリプトを加えて、その置き場所を返す"""
+    import flet_web
+
+    # 参照がなくなると消えるので、アプリが終わるまで持っておく
+    global assets
+    assets = tempfile.TemporaryDirectory(prefix="librarian-")
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), CAMERA_SCRIPT)
+    shutil.copy(script, assets.name)
+    with open(script, "rb") as f:
+        version = hashlib.sha256(f.read()).hexdigest()[:8]
+    with open(
+        os.path.join(flet_web.get_package_web_dir(), "index.html"), encoding="utf-8"
+    ) as f:
+        page = f.read()
+    # 内容を変えたときに、端末に残っている古いスクリプトが使われないよう、版を付ける
+    tag = '<script src="{}?v={}"></script>\n</body>'.format(CAMERA_SCRIPT, version)
+    with open(os.path.join(assets.name, "index.html"), "w", encoding="utf-8") as f:
+        f.write(page.replace("</body>", tag))
+    return assets.name
+
+
 def start(main, open_window):
     """待ち受けを裏で始めて、ポートを返す。ポートがふさがっていれば OSError を起こす"""
     settings = load_settings()
@@ -295,7 +348,12 @@ def start(main, open_window):
     import flet_web.fastapi
     import uvicorn
 
-    app = flet_web.fastapi.app(main, app_name="蔵書管理", app_description="蔵書管理")
+    app = flet_web.fastapi.app(
+        main,
+        app_name="蔵書管理",
+        app_description="蔵書管理",
+        assets_dir=create_assets(),
+    )
     config = uvicorn.Config(
         PinGate(app, settings, open_window),
         # コンソールなしで動かすと、標準のログの設定は使えない

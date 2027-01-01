@@ -81,32 +81,103 @@ def shutdown():
             thread.join(SHUTDOWN_SECONDS)
 
 
-class CameraPanel:
-    """右上のスイッチで ON/OFF する、全タブ共通のカメラ
+class IsbnScanner:
+    """カメラで読み取った ISBN を、開いているタブの入力欄に入れて Enter を押したのと同じ動きをさせる
 
-    読み取った ISBN を、開いているタブの入力欄に入れて Enter を押したのと同じ動きをさせる。
     get_view は、開いているタブの中身を返す関数。入力欄は、その text 属性にあるものとする。
     """
 
     def __init__(self, page, get_view):
         self.page = page
         self.get_view = get_view
-        self.toggling = threading.Lock()
-        PANELS.append(self)
         self.stopping = threading.Event()
-        self.switching = threading.Event()
-        # 撮影と読み取りを別のスレッドで行い、最新の 1 コマだけを受け渡す
-        self.frame_ready = threading.Condition()
-        self.frame = None
-        self.frame_time = 0.0
         self.barcode_seen = 0.0
-        self.threads = []
         self.accepting = threading.Lock()
         self.entering = False  # 入力した内容を、タブが処理している間は True
         self.view = None
         self.unsettled = 0.0  # 最後にタブやダイアログが変わった時刻
         # タブごとに、入力した ISBN が最後に映った時刻。キーは (タブの id, ISBN)
         self.last_seen = {}
+
+    def set_status(self, message):
+        """読み取りの様子を表示する"""
+        raise NotImplementedError
+
+    def notify(self):
+        """読み取ったことを音で知らせる"""
+        raise NotImplementedError
+
+    def is_closed(self):
+        return self.page.loop.is_closed()
+
+    def watch_screen(self):
+        """タブの切り替えと、ダイアログが開いていることを記録する"""
+        view = self.get_view()
+        if view is not self.view or self.entering or util.has_open_dialog(self.page):
+            self.view = view
+            self.unsettled = time.monotonic()
+
+    def accept(self, isbn, taken, confirmed):
+        """taken に撮影したコマから読んだ ISBN を、入力してよい状況なら入力する"""
+        with self.accepting:
+            # 入力を待つ間も、ほかのタブを開いている間も、映った時刻は記録する
+            for key, seen in self.last_seen.items():
+                if key[1] == isbn and taken - seen <= LEAVE_SECONDS:
+                    self.last_seen[key] = max(taken, seen)
+            if not confirmed or self.stopping.is_set():
+                return
+            # 検索中やダイアログの表示中は待つ。前のタブのときに撮ったコマも使わない
+            self.watch_screen()
+            if taken - self.unsettled < SETTLE_SECONDS:
+                return
+            # 映り続けている本を、同じタブに何度も入力しない
+            key = id(self.view), isbn
+            if key in self.last_seen and taken - self.last_seen[key] <= LEAVE_SECONDS:
+                return
+            self.last_seen[key] = taken
+            self.entering = True
+        self.notify()
+        # 検索には時間がかかるので、その間も映像と読み取りが止まらないよう別に動かす
+        threading.Thread(target=self.enter, args=(self.view, isbn), daemon=True).start()
+
+    def skip_seen(self, view):
+        """今映っている本を、view にはもう入力したものとして扱う
+
+        読み取った本の検索ボタンで開いたタブで、同じ本をもう一度検索しないため。
+        """
+        with self.accepting:
+            limit = time.monotonic() - LEAVE_SECONDS
+            for (_, isbn), seen in list(self.last_seen.items()):
+                if seen >= limit:
+                    key = id(view), isbn
+                    self.last_seen[key] = max(seen, self.last_seen.get(key, 0))
+
+    def enter(self, view, isbn):
+        try:
+            self.set_status("{} を入力しました".format(isbn))
+            type_isbn(self.page, view.text, isbn)
+        except Exception as e:
+            if self.is_closed():
+                return
+            print("カメラからの入力エラー:", type(e).__name__, e)
+            self.set_status("{} の処理に失敗しました".format(isbn))
+        finally:
+            self.entering = False
+
+
+class CameraPanel(IsbnScanner):
+    """右上のスイッチで ON/OFF する、全タブ共通のカメラ。この PC につないだものを使う"""
+
+    def __init__(self, page, get_view):
+        super().__init__(page, get_view)
+        self.toggling = threading.Lock()
+        PANELS.append(self)
+        self.switching = threading.Event()
+        # 撮影と読み取りを別のスレッドで行い、最新の 1 コマだけを受け渡す
+        self.frame_ready = threading.Condition()
+        self.frame = None
+        self.frame_time = 0.0
+        self.threads = []
 
         self.toggle = ft.Switch(
             label="カメラ",
@@ -220,8 +291,8 @@ class CameraPanel:
             self.status.value = message
             self.refresh(self.status)
 
-    def is_closed(self):
-        return self.page.loop.is_closed()
+    def notify(self):
+        winsound.MessageBeep()
 
     def refresh(self, control):
         """control の表示を更新する。アプリの画面が閉じたあとなら、カメラの処理を終わらせる"""
@@ -278,13 +349,6 @@ class CameraPanel:
             if capture:
                 capture.release()
 
-    def watch_screen(self):
-        """タブの切り替えと、ダイアログが開いていることを記録する"""
-        view = self.get_view()
-        if view is not self.view or self.entering or util.has_open_dialog(self.page):
-            self.view = view
-            self.unsettled = time.monotonic()
-
     def frames(self, interval):
         """新しいコマを白黒にし、撮影した時刻と一緒に順に返す
 
@@ -325,53 +389,6 @@ class CameraPanel:
                 continue
             isbn = isbn_reader.read_text(gray)
             self.accept(isbn, taken, votes.add(isbn))
-
-    def accept(self, isbn, taken, confirmed):
-        """taken に撮影したコマから読んだ ISBN を、入力してよい状況なら入力する"""
-        with self.accepting:
-            # 入力を待つ間も、ほかのタブを開いている間も、映った時刻は記録する
-            for key, seen in self.last_seen.items():
-                if key[1] == isbn and taken - seen <= LEAVE_SECONDS:
-                    self.last_seen[key] = max(taken, seen)
-            if not confirmed or self.stopping.is_set():
-                return
-            # 検索中やダイアログの表示中は待つ。前のタブのときに撮ったコマも使わない
-            self.watch_screen()
-            if taken - self.unsettled < SETTLE_SECONDS:
-                return
-            # 映り続けている本を、同じタブに何度も入力しない
-            key = id(self.view), isbn
-            if key in self.last_seen and taken - self.last_seen[key] <= LEAVE_SECONDS:
-                return
-            self.last_seen[key] = taken
-            self.entering = True
-        winsound.MessageBeep()
-        # 検索には時間がかかるので、その間も映像と読み取りが止まらないよう別に動かす
-        threading.Thread(target=self.enter, args=(self.view, isbn), daemon=True).start()
-
-    def skip_seen(self, view):
-        """今映っている本を、view にはもう入力したものとして扱う
-
-        読み取った本の検索ボタンで開いたタブで、同じ本をもう一度検索しないため。
-        """
-        with self.accepting:
-            limit = time.monotonic() - LEAVE_SECONDS
-            for (_, isbn), seen in list(self.last_seen.items()):
-                if seen >= limit:
-                    key = id(view), isbn
-                    self.last_seen[key] = max(seen, self.last_seen.get(key, 0))
-
-    def enter(self, view, isbn):
-        try:
-            self.set_status("{} を入力しました".format(isbn))
-            type_isbn(self.page, view.text, isbn)
-        except Exception as e:
-            if self.is_closed():
-                return
-            print("カメラからの入力エラー:", type(e).__name__, e)
-            self.set_status("{} の処理に失敗しました".format(isbn))
-        finally:
-            self.entering = False
 
 
 def type_isbn(page, text, isbn):
