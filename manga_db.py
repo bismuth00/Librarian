@@ -37,7 +37,9 @@ MAX_VOLUME_JUMP = 50
 # 公開データのシリーズの番号がこれより大きければ、あとから出たシリーズとみなす
 MIN_SERIES_GAP = 1000
 # 特装版は、レーベルか題名で見分ける。「さいとうたかをプレミアム」のような廉価版は含めない
-SPECIAL_LABEL = re.compile(r"プレミアムkc|premiumkc|特装版|限定版")
+SPECIAL_LABEL = re.compile(
+    r"プレミアムkc|premiumkc|講談社キャラクターズ(a|ライツ)|特装版|限定版"
+)
 SPECIAL_TITLE = re.compile(r"特装版|限定版|特別版|豪華版|同梱|付き?版")
 UPDATE_LOCK = threading.Lock()
 COLUMNS = [
@@ -762,6 +764,7 @@ def replace_special(asin, books, status, owned=()):
     title = series.split_title(seed["title"])[0][0]
     keep = {asin, *owned}
     replaced = {}
+    rest = []
     searches = 0
     # 問い合わせる回数を抑えるため、新しい巻から順に調べ、残りは次の検索で調べる
     for book in reversed(books):
@@ -792,7 +795,53 @@ def replace_special(asin, books, status, owned=()):
         )
         if other:
             replaced[book["asin"]] = other
+        else:
+            rest.append(book)
+    replaced |= find_linked_regular(seed, title, books, rest, status)
     return [replaced.get(b["asin"], b) for b in books]
+
+
+def find_linked_regular(seed, title, books, specials, status):
+    """国立国会図書館に登録のない通常版を、電子書籍の登録から探す
+
+    戻り値は {特装版の ASIN: 通常版の本}。status は replace_special と同じ。
+    """
+    if not specials:
+        return {}
+    # 巻によって作者がローマ字のこともあるので、いちばん多い書き方を使う
+    creators = Counter(series.creator_name(b["creator"]) for b in books if b["creator"])
+    creator = creators.most_common(1)[0][0] if creators else ""
+    if not series.is_linked_saved(title, creator):
+        if not status:
+            return {}
+        status("国会図書館サーチで通常版を検索中")
+    try:
+        found = series.search_linked(title, creator)
+    except Exception as e:
+        # 特装版のまま表示できる
+        print("通常版を検索できませんでした:", type(e).__name__, e)
+        return {}
+    asins = {b["asin"] for b in books}
+    regular = {}
+    for book in specials:
+        for other in found:
+            if (
+                other["number"] == book["number"]
+                and other["asin"] not in asins
+                # 別の出版社の版と間違えない
+                and other["asin"][:3] == book["asin"][:3]
+                and series.title_keys(other["title"]) & series.title_keys(title)
+                and not SPECIAL_TITLE.search(other["full_title"])
+            ):
+                # 登録には出版社やレーベルがないので、検索した本と同じとみなす
+                regular[book["asin"]] = {
+                    **{k: v for k, v in seed.items() if k not in ("special", "others")},
+                    "asin": other["asin"],
+                    "volume": str(int(other["number"])),
+                    "number": other["number"],
+                }
+                break
+    return regular
 
 
 def add_following(asin, books, status, last=0):

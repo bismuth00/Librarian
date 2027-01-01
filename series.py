@@ -28,6 +28,8 @@ CACHE_LOCK = threading.Lock()
 RETRY_SECONDS = 90
 DC = "{http://purl.org/dc/elements/1.1/}"
 DCNDL = "{http://ndl.go.jp/dcndl/terms/}"
+SEE_ALSO = "{http://www.w3.org/2000/01/rdf-schema#}seeAlso"
+BOOK_PAGE = re.compile(r"books\.or\.jp/book-details/(97[89][0-9]{10})$")
 KANJI_DIGITS = {c: i for i, c in enumerate("〇一二三四五六七八九")}
 VOLUME_ORDER = {"上": 1, "前": 1, "中": 2, "下": 3, "後": 3}
 
@@ -91,7 +93,11 @@ def read_volume(volume, subtitle):
     text = unicodedata.normalize("NFKC", volume)
     if m := re.match(r"(?!\d+\s)([^&()]*編)\s*第?(\d+)巻?$", text):
         return normalize(m.group(1)), float(m.group(2))
-    return subtitle, parse_volume(volume)
+    number = parse_volume(volume)
+    # 「題名 : 7」のように、題名のあとに付いた巻は副題ではない
+    if re.fullmatch("[0-9]+", subtitle) and float(subtitle) == number:
+        subtitle = ""
+    return subtitle, number
 
 
 def to_asin(isbn):
@@ -302,6 +308,47 @@ def search_volume(title, number):
     # 見つからない巻を毎回調べ直さないよう、空の結果も保存する
     save_cache(key, books)
     return books
+
+
+def search_linked(title, creator):
+    """ISBN のない登録のうち、books.or.jp の本のページにつながるものを、その本の ASIN で返す
+
+    国立国会図書館は、同じ巻の通常版と特装版の片方しか登録していないことがある。
+    出版社の登録した電子書籍には紙の本の ISBN がなく、もとの本のページへのリンクだけがある。
+    """
+    key = linked_key(title, creator)
+    cached = load_cache().get(key)
+    if cached:
+        return cached["books"]
+    params = {"title": title, "mediatype": "books", "cnt": 500}
+    if creator:
+        params["creator"] = creator
+    books = []
+    for item in ET.fromstring(request(params).content).iter("item"):
+        if any("ISBN" in v for e in item.iter() for v in e.attrib.values()):
+            continue
+        links = [v for e in item.iter(SEE_ALSO) for v in e.attrib.values()]
+        isbns = [m.group(1) for v in links if (m := BOOK_PAGE.search(v))]
+        asin = next((a for a in map(to_asin, isbns) if a), None)
+        full = (item.findtext(DC + "title") or "").strip()
+        name, volume = split_volume(full)
+        volume = volume or (item.findtext(DCNDL + "volume") or "").strip()
+        number = parse_volume(volume)
+        if asin and number is not None:
+            # 「(5)特装版」のような題名もあるので、巻を除く前の題名も残す
+            books.append(
+                {"asin": asin, "title": name, "full_title": full, "number": number}
+            )
+    save_cache(key, books)
+    return books
+
+
+def linked_key(title, creator):
+    return "本へのリンク:{}/{}".format(normalize(title), normalize(creator))
+
+
+def is_linked_saved(title, creator):
+    return linked_key(title, creator) in load_cache()
 
 
 def to_katakana(text):
