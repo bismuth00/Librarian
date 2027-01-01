@@ -85,6 +85,7 @@ class BooklogSeriesList(ft.Column):
                     "categories": "\n".join(names[:2]) + (" …" if names[2:] else ""),
                     "menu": self.menu.create(
                         title=item["title"],
+                        title_label="シリーズ名",
                         categories=[name for name, _ in item["categories"]],
                         asins=item["asins"],
                         items=[
