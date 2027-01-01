@@ -15,9 +15,10 @@ import series_edits
 import shelf_series
 
 CACHE_FILE = "volumes_cache.json"
-# MangaUpdates の巻数がこれより多ければ、別の版などの巻数とみなす
+# 続いているシリーズで、MangaUpdates の巻数がこれより多ければ、別の版などの巻数とみなす
 MAX_GAP = 3
-EDITION = re.compile(r"文庫|版|bunko", re.IGNORECASE)
+# 「勇午 台湾編」のような編は、MangaUpdates では全体で1つの作品になっている
+EDITION = re.compile(r"文庫|版|編(?!集)|bunko", re.IGNORECASE)
 cache_lock = threading.Lock()
 
 
@@ -46,7 +47,7 @@ def count(books, group):
 
 
 def find(group, shelf_asins):
-    """group_shelf の 1 つのまとまりの巻数と、文庫版などの別の版かどうかを返す
+    """group_shelf の 1 つのまとまりの巻数と、文庫版などの別の版や、作品の一部の編かどうかを返す
 
     巻数は、シリーズ検索の最初の結果と同じ本から数える。
     """
@@ -58,7 +59,7 @@ def find(group, shelf_asins):
 
 
 def describe(volumes, edition, entry, edit=None):
-    """巻数と、画面の表示を返す。それより新しい巻が出ているかもしれなければ、前に「〜」を付ける
+    """巻数と、画面の表示を返す。まだ終わっていないシリーズの巻数には、前に「〜」を付ける
 
     volumes は PCのデータなどで分かった巻数、edition は別の版かどうか、
     entry は manga_status の保存した結果(なければ None)、edit は手動で変えた内容(なければ None)。
@@ -68,21 +69,19 @@ def describe(volumes, edition, entry, edit=None):
         return 0, ""
     others = (entry or {}).get("volumes") or []
     ended = (manga_status.COMPLETE, manga_status.UNFINISHED)
+    # MangaUpdates で終わっているシリーズの巻数は、最後の巻まで数えたもの
+    counted = entry and entry["status"] in ended
     entry = series_edits.apply_status(entry, edit)
+    # 完結や未完で終わったシリーズには、新しい巻は出ない
     finished = entry and entry["status"] in ended
-    # 手動で終わったことにしたシリーズと、未完で終わったシリーズには、新しい巻は出ない
-    confirmed = (edit and edit["status"] in ended) or (
-        finished and entry["status"] == manga_status.UNFINISHED
-    )
     if fixed:
-        return fixed, str(fixed) if finished else "〜{}".format(fixed)
-    if finished and volumes in others:
-        return volumes, str(volumes)
-    # MangaUpdates には、PCのデータにまだない新しい巻が載っていることがある
-    # 版によって巻の区切りが違うので、同じ版と考えられて、差が小さいときだけ使う
-    if len(others) == 1 and not edition and volumes < others[0] <= volumes + MAX_GAP:
-        volumes = others[0]
-    return volumes, str(volumes) if confirmed else "〜{}".format(volumes)
+        volumes = fixed
+    # MangaUpdates には、PCのデータにない新しい巻が載っていることがある
+    # 版によって巻の区切りが違うので、同じ版と考えられるときだけ使う
+    elif len(others) == 1 and not edition and volumes < others[0]:
+        if counted or others[0] <= volumes + MAX_GAP:
+            volumes = others[0]
+    return volumes, str(volumes) if finished else "〜{}".format(volumes)
 
 
 def owns_all(group, volumes):
