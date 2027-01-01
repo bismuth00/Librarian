@@ -69,15 +69,7 @@ class BooklogSeries(ft.Column):
         )
         self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
         # 裏の検索が続いているかどうかと、その結果を表示する帯
-        self.ring = ft.ProgressRing(width=20, height=20, stroke_width=3)
-        self.icon = ft.Icon(size=20)
-        self.message = ft.Text(expand=True)
-        self.banner = ft.Container(
-            ft.Row([self.ring, self.icon, self.message], spacing=12),
-            padding=12,
-            border_radius=8,
-            visible=False,
-        )
+        self.banner = util.Banner()
         # シリーズが完結しているかどうかと、その出典
         self.status = ft.Text(theme_style=ft.TextThemeStyle.TITLE_MEDIUM)
         self.pencil = series_edit_dialog.EditButton(lambda _: edit_status())
@@ -167,21 +159,6 @@ class BooklogSeries(ft.Column):
                 if self.shown == number:
                     show_status(entry)
                     self.page.update()
-
-        def show_banner(message, icon=None):
-            """帯に message を表示する。空なら帯を隠す。icon を渡さなければ検索中とみなす"""
-            searching = icon is None
-            self.message.value = message
-            self.message.weight = ft.FontWeight.BOLD if searching else None
-            self.ring.visible = searching
-            self.icon.visible = not searching
-            self.icon.name = icon
-            self.banner.bgcolor = (
-                ft.Colors.PRIMARY_CONTAINER
-                if searching
-                else ft.Colors.SURFACE_CONTAINER_HIGHEST
-            )
-            self.banner.visible = bool(message)
 
         def append(book, category):
             items = []
@@ -334,7 +311,7 @@ class BooklogSeries(ft.Column):
             def status(message):
                 nonlocal asked
                 asked = True
-                update(lambda: show_banner(message + SEARCHING))
+                update(lambda: self.banner.show(message + SEARCHING))
 
             try:
                 try:
@@ -371,7 +348,7 @@ class BooklogSeries(ft.Column):
                     added = len(self.table.rows) - before
                     # 問い合わせていなければすぐに終わるので、検索したことは知らせない
                     if not asked:
-                        show_banner(note or "", ft.Icons.INFO_OUTLINE)
+                        self.banner.show(note or "", ft.Icons.INFO_OUTLINE)
                         return
                     messages = ["検索が終わりました。"]
                     if added > 0:
@@ -384,7 +361,7 @@ class BooklogSeries(ft.Column):
                         messages.append("追加で見つかった巻はありません。")
                     if note:
                         messages.append(note)
-                    show_banner(
+                    self.banner.show(
                         "".join(messages),
                         ft.Icons.INFO_OUTLINE if note else ft.Icons.CHECK_CIRCLE_OUTLINE,
                     )
@@ -495,7 +472,7 @@ class BooklogSeries(ft.Column):
                         number = self.shown
                         show(books, registered, shelf)
                         self.scroll_position.reset()
-                        show_banner(note or "", ft.Icons.INFO_OUTLINE)
+                        self.banner.show(note or "", ft.Icons.INFO_OUTLINE)
                         # 前に調べた結果があれば、古くても先に表示しておく
                         self.members = members = same_series + asins
                         self.title, self.found = title, counted

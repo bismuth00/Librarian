@@ -378,6 +378,34 @@ class SourceLink(ft.Row):
         super().__init__([button], alignment=ft.MainAxisAlignment.END, visible=False)
 
 
+class Banner(ft.Container):
+    """裏の処理が続いているかどうかと、その結果を表示する帯"""
+
+    def __init__(self):
+        self.ring = ft.ProgressRing(width=20, height=20, stroke_width=3)
+        self.icon = ft.Icon(size=20)
+        self.message = ft.Text(expand=True)
+        super().__init__(
+            ft.Row([self.ring, self.icon, self.message], spacing=12),
+            padding=12,
+            border_radius=8,
+            visible=False,
+        )
+
+    def show(self, message, icon=None):
+        """message を表示する。空なら帯を隠す。icon を渡さなければ処理中とみなす"""
+        working = icon is None
+        self.message.value = message
+        self.message.weight = ft.FontWeight.BOLD if working else None
+        self.ring.visible = working
+        self.icon.visible = not working
+        self.icon.name = icon
+        self.bgcolor = (
+            ft.Colors.PRIMARY_CONTAINER if working else ft.Colors.SURFACE_CONTAINER_HIGHEST
+        )
+        self.visible = bool(message)
+
+
 class CopyButton(SmallButton):
     """get_value の返す文字列をコピーするボタン"""
 

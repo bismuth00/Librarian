@@ -1,4 +1,5 @@
 import threading
+import time
 from collections import Counter
 
 import added_volumes
@@ -18,6 +19,8 @@ import volumes
 STATUS_ALL = "all"
 STATUS_NONE = "none"
 STATUS_EDITED = "edited"
+# 状態を続けて何シリーズ調べられなければ、つながらないとみなしてやめるか
+MAX_FAILURES = 3
 STATUS_LABELS = {STATUS_NONE: "未確認", STATUS_EDITED: "手動で変更"}
 
 
@@ -55,11 +58,13 @@ class BooklogSeriesList(ft.Column):
             "チェックは、その巻まですべて持っている印です"
         )
         self.table.labels[4].tooltip = (
-            "シリーズ検索をしたシリーズだけに表示します。行の右端のメニューで、既刊と一緒に変えられます"
+            "「更新」を押すと、未確認のシリーズをまとめて調べます。シリーズ検索をしたときにも調べます。\n"
+            "行の右端のメニューで、既刊と一緒に変えられます"
         )
         self.source = util.SourceLink(
             "状態と巻数の一部の出典: " + manga_status.SOURCE, manga_status.SOURCE_URL
         )
+        self.banner = util.Banner()
         self.scroll_position = util.ScrollPosition(self.table.view)
         self.summary = ft.Text("シリーズ一覧", theme_style=ft.TextThemeStyle.TITLE_LARGE)
 
@@ -144,14 +149,19 @@ class BooklogSeriesList(ft.Column):
             )
             self.status_box.controls = [self.status]
 
-        def update_statuses():
-            """シリーズ検索のときに保存した状態と巻数、手動で変えた内容を一覧に反映する"""
+        def update_statuses(only=None):
+            """保存した状態と巻数、手動で変えた内容を一覧に反映する
+
+            only を渡すと、そのシリーズの行だけに反映し、絞り込む欄の数は変えない。
+            """
             cache = manga_status.load_cache()
             saved = volumes.load_cache()
             edits = series_edits.load()
             added = added_volumes.load()
             with self.lock:
                 for item, row in zip(self.series, self.table.rows):
+                    if only is not None and item is not only:
+                        continue
                     entry = manga_status.find_saved(item["asins"], cache)
                     edit = series_edits.find(item["asins"], edits)
                     found = (
@@ -179,7 +189,9 @@ class BooklogSeriesList(ft.Column):
                     item["link"].visible = bool(item["link"].data)
                     # 状態を 1 つでも表示しているときは、出典を示す
                     self.source.visible = self.source.visible or bool(entry)
-                update_options()
+                # 欄を作り直すと、開いている選択肢が閉じてしまう
+                if only is None:
+                    update_options()
                 self.page.update()
 
         def refresh():
@@ -212,6 +224,75 @@ class BooklogSeriesList(ft.Column):
             # 調べている間に「更新」で読み込み直していたら、新しい一覧のほうに任せる
             if filled and self.series is found:
                 update_statuses()
+
+        def check_statuses(found, shelf_asins):
+            """状態が未確認のシリーズを裏で順に調べ、分かったものから一覧に反映する
+
+            1 シリーズごとに保存するので、途中で終わっても、次は残りだけを調べる。
+            """
+
+            def show_banner(message, icon=None):
+                """帯に表示する。「更新」で読み込み直していたら、何もせずに False を返す"""
+                with self.lock:
+                    if self.series is not found:
+                        return False
+                    self.banner.show(message, icon)
+                    # 画面全体の更新は、行の数が多くて重い
+                    self.banner.update()
+                    return True
+
+            with self.lock:
+                if self.series is not found:
+                    return
+                unknown = [
+                    item
+                    for item, row in zip(found, self.table.rows)
+                    if status_of(row) == STATUS_NONE
+                ]
+            checked = 0
+            failures = 0  # 続けて調べられなかった数
+            for i, item in enumerate(unknown):
+                if not show_banner(
+                    "未確認の状態を調べています({} / {}シリーズ)".format(i, len(unknown))
+                ):
+                    break
+                try:
+                    books = volumes.find_books(item["group"], shelf_asins)
+                    # データになく、本棚から加えた本(作者が空)の題名は、巻やレーベルが付いている
+                    named = [b for b in books if b["creator"]]
+                    entry = manga_status.find_status(
+                        item["asins"] + [b["asin"] for b in books],
+                        *shelf_series.describe_series(named, item["group"]),
+                        sync=False,
+                    )
+                except Exception as e:
+                    print("状態の確認エラー:", type(e).__name__, e)
+                    entry = None
+                if entry:
+                    checked += 1
+                    failures = 0
+                    if self.series is found:
+                        update_statuses(item)
+                else:
+                    failures += 1
+                    if failures == MAX_FAILURES:
+                        break
+                # 続けて調べると、シリーズ検索の問い合わせが割り込めない
+                time.sleep(0.1)
+            if checked:
+                manga_status.store.start_sync()
+            if not unknown:
+                show_banner("")
+                return
+            message = "{}シリーズの状態を調べました".format(checked)
+            icon = ft.Icons.CHECK
+            if checked < len(unknown):
+                message += "。残りの{}シリーズは調べられませんでした。時間をおいて「更新」を押してください".format(
+                    len(unknown) - checked
+                )
+                icon = ft.Icons.INFO_OUTLINE
+            if show_banner(message, icon):
+                refresh()
 
         def search(asin, name):
             """シリーズ名の一部か、シリーズに含まれる本で絞り込む"""
@@ -286,6 +367,7 @@ class BooklogSeriesList(ft.Column):
 
         def show(reload):
             error = None
+            check = None
             with util.OpenWaitDialog(self.page, "シリーズ一覧取得中…") as wait:
                 try:
                     if reload or self.series is None:
@@ -309,6 +391,8 @@ class BooklogSeriesList(ft.Column):
                         threading.Thread(
                             target=lookup_volumes, args=(found, shelf_asins), daemon=True
                         ).start()
+                        if reload:
+                            check = found, shelf_asins
                     update_statuses()
                     with self.lock:
                         if self.requested:
@@ -328,6 +412,8 @@ class BooklogSeriesList(ft.Column):
                     self.page.update()
                     if error:
                         util.open_error_dialog(self.page, error)
+            if check:
+                threading.Thread(target=check_statuses, args=check, daemon=True).start()
 
         self.show = show
         self.refresh = refresh
@@ -357,6 +443,7 @@ class BooklogSeriesList(ft.Column):
                 ),
                 ft.Divider(),
                 self.summary,
+                self.banner,
                 self.table,
                 self.source,
             ]
