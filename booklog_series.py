@@ -340,7 +340,7 @@ class BooklogSeries(ft.Column):
                     print("足りない巻の検索エラー:", type(e).__name__, e)
                     found, note = shown, "足りない巻は調べられませんでした"
                 else:
-                    # 「シリーズ情報」にも、見つかった巻数を表示できるようにする
+                    # 「シリーズ一覧」にも、見つかった巻数を表示できるようにする
                     volumes.save(
                         same_series + [b["asin"] for b in found],
                         volumes.count(added_volumes.drop(found), group),
@@ -476,7 +476,7 @@ class BooklogSeries(ft.Column):
                     asins = [b["asin"] for b in books]
                     group = shelf_series.find_group(asin, books, groups)
                     if group:
-                        # 「シリーズ情報」と同じ題名と巻数にする
+                        # 「シリーズ一覧」と同じ題名と巻数にする
                         title = shelf_series.choose_title([e["name"] for e in group])
                         counted = volumes.find(group, shelf_asins)
                     else:

@@ -367,7 +367,7 @@ def add_shelf_candidates(name, candidates, groups, choose):
 
 
 def add_owned(asin, books, groups, shelf_asins):
-    """検索結果に入る本棚の本を、シリーズ情報のまとめ方にそろえて返す
+    """検索結果に入る本棚の本を、シリーズ一覧のまとめ方にそろえて返す
 
     同じシリーズの本のうち入っていないものを加え、別のシリーズの本は除く。
     """

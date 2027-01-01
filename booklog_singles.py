@@ -9,7 +9,7 @@ import volumes
 
 
 class BooklogSingles(ft.Column):
-    """「シリーズ情報」に出てこない、1冊で終わる本の一覧"""
+    """「シリーズ一覧」に出てこない、1冊で終わる本の一覧"""
 
     def __init__(self, page, shelf, menu):
         super().__init__()
@@ -102,7 +102,7 @@ class BooklogSingles(ft.Column):
 
         def show(reload):
             error = None
-            with util.OpenWaitDialog(self.page, "単巻取得中…") as wait:
+            with util.OpenWaitDialog(self.page, "単巻一覧取得中…") as wait:
                 try:
                     if reload or self.books is None:
                         load(wait)
@@ -111,11 +111,11 @@ class BooklogSingles(ft.Column):
                     if not reload:
                         self.scroll_position.reset()
                 except Exception as e:
-                    print("単巻エラー:", type(e).__name__, e)
+                    print("単巻一覧エラー:", type(e).__name__, e)
                     error = (
                         str(e)
                         if isinstance(e, RuntimeError)
-                        else "単巻の取得に失敗しました"
+                        else "単巻一覧の取得に失敗しました"
                     )
                 finally:
                     self.text.focus()

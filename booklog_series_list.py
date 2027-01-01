@@ -286,7 +286,7 @@ class BooklogSeriesList(ft.Column):
 
         def show(reload):
             error = None
-            with util.OpenWaitDialog(self.page, "シリーズ情報取得中…") as wait:
+            with util.OpenWaitDialog(self.page, "シリーズ一覧取得中…") as wait:
                 try:
                     if reload or self.series is None:
                         wait.status("本棚を確認中")
@@ -317,11 +317,11 @@ class BooklogSeriesList(ft.Column):
                     if not reload:
                         self.scroll_position.reset()
                 except Exception as e:
-                    print("シリーズ情報エラー:", type(e).__name__, e)
+                    print("シリーズ一覧エラー:", type(e).__name__, e)
                     error = (
                         str(e)
                         if isinstance(e, RuntimeError)
-                        else "シリーズ情報の取得に失敗しました"
+                        else "シリーズ一覧の取得に失敗しました"
                     )
                 finally:
                     self.text.focus()
