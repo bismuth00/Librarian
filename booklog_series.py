@@ -212,6 +212,35 @@ class BooklogSeries(ft.Column):
             known = manga_db.find_known([b["asin"] for b in shelf])
             return shelf, shelf_series.group_shelf(shelf, known)
 
+        def use_regular(asin, books, registered, check_registered, same_series):
+            """ブクログの書名で限定版などと分かった、持っていない巻を、通常版に替える
+
+            check_registered は、渡した ASIN の本を調べて registered に加える関数。
+            """
+            titles = {a: b["title"] for a, b in registered.items() if b}
+            owned = {
+                a for a, b in registered.items() if b and b["category"] != UNREGISTERED
+            }
+            keep = {asin, *same_series, *owned}
+            marked = manga_db.mark_special(books, titles, keep)
+            if not marked:
+                return books
+            others = [o for b in marked for o in b.get("others", [])]
+            check_registered([b["asin"] for b in others])
+            titles = {a: b["title"] for a, b in registered.items() if b}
+            manga_db.mark_special(others, titles, ())
+            regular = {
+                b["asin"]: next(
+                    (o for o in b.get("others", []) if not manga_db.is_special(o)), b
+                )
+                for b in marked
+            }
+            books = [regular.get(b["asin"], b) for b in books]
+            # データに通常版がなければ、前に国会図書館サーチで見つけたものを使う
+            books = manga_db.replace_special(asin, books, None, same_series)
+            check_registered([b["asin"] for b in books])
+            return books
+
         def show(books, registered, shelf):
             """検索結果を表にする。registered は get_registered_books の結果"""
             self.books = books
@@ -427,12 +456,24 @@ class BooklogSeries(ft.Column):
                         error = "本が見つかりませんでした"
                         return
                     registered = {}
+
+                    def check_registered(asins):
+                        asins = [a for a in asins if a not in registered]
+                        for i in range(0, len(asins), CHUNK):
+                            wait.progress("冊の登録状況を確認しました", i, len(asins))
+                            registered.update(
+                                util.get_registered_books(
+                                    self.driver, asins[i : i + CHUNK]
+                                )
+                            )
+
+                    check_registered([b["asin"] for b in books])
+                    books = use_regular(
+                        asin, books, registered, check_registered, same_series
+                    )
+                    if background:
+                        local = local and books
                     asins = [b["asin"] for b in books]
-                    for i in range(0, len(asins), CHUNK):
-                        wait.progress("冊の登録状況を確認しました", i, len(asins))
-                        registered |= util.get_registered_books(
-                            self.driver, asins[i : i + CHUNK]
-                        )
                     group = shelf_series.find_group(asin, books, groups)
                     if group:
                         # 「シリーズ情報」と同じ題名と巻数にする

@@ -308,6 +308,8 @@ def unify_editions(books):
 
 def is_special(book):
     """グッズの付いた特装版などかどうかを返す"""
+    if book.get("special"):
+        return True
     # unify_editions でそろえる前のレーベルで調べる
     label = book.get("printed") or book["label"]
     return bool(SPECIAL_LABEL.search(label) or SPECIAL_TITLE.search(book["title"]))
@@ -334,7 +336,10 @@ def drop_variants(seed, books):
     for book in sorted(
         books, key=lambda b: (b is not seed, -ranges[b["asin"][:5]], b["asin"])
     ):
-        single.setdefault((book["number"], series.normalize(book["volume"])), book)
+        key = book["number"], series.normalize(book["volume"])
+        if single.setdefault(key, book) is not book:
+            # 題名もレーベルも同じ限定版があるので、あとで mark_special で選び直せるようにする
+            single[key].setdefault("others", []).append(book)
     return list(single.values())
 
 
@@ -730,6 +735,21 @@ def search_missing(asin, books, status):
     return added, False
 
 
+def mark_special(books, titles, keep):
+    """ブクログの書名で特装版と分かった本に印を付けて、その本のリストを返す
+
+    データの題名とレーベルでは、特装版と通常版を見分けられないことがあるため。
+    titles は {ASIN: 書名}。keep の ASIN の本は、特装版でもそのまま使うので印を付けない。
+    """
+    marked = []
+    for book in books:
+        title = titles.get(book["asin"]) or ""
+        if book["asin"] not in keep and SPECIAL_TITLE.search(title):
+            book["special"] = True
+            marked.append(book)
+    return marked
+
+
 def replace_special(asin, books, status, owned=()):
     """データに特装版しかない巻を、国会図書館サーチで見つかった通常版に替える
 
@@ -762,7 +782,13 @@ def replace_special(asin, books, status, owned=()):
             print("{}巻の通常版を検索できませんでした:".format(number), type(e).__name__, e)
             break
         other = choose_volume(
-            seed, books, [b for b in found if b["asin"] and not is_special(b)]
+            seed,
+            books,
+            [
+                b
+                for b in found
+                if b["asin"] and b["asin"] != book["asin"] and not is_special(b)
+            ],
         )
         if other:
             replaced[book["asin"]] = other
