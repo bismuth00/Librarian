@@ -177,9 +177,21 @@ class PinGate:
         elif request == ("POST", CAMERA_PATH):
             response = await self.read_image(scope, receive)
         else:
-            await self.app(scope, receive, send)
+            await self.app(scope, receive, self.without_old_cache(send))
             return
         await response(scope, receive, send)
+
+    def without_old_cache(self, send):
+        """アプリを新しくしたあとに、端末に残っている古いページが使われないようにする"""
+
+        async def send_checked(message):
+            if message["type"] == "http.response.start":
+                # 使う前に、変わっていないかを確かめさせる。変わっていなければ、送り直さない
+                headers = [*message.get("headers", []), (b"cache-control", b"no-cache")]
+                message = {**message, "headers": headers}
+            await send(message)
+
+        return send_checked
 
     def login_page(self, message, status):
         from starlette.responses import HTMLResponse
