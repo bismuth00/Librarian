@@ -45,8 +45,8 @@ NOTICE_SECONDS = 60
 # ホーム画面に加えるときに、ブラウザがログインの印を付けずに読み込むもの。アプリの名前とアイコンだけが入っている
 PUBLIC_PATHS = ("/manifest.json", "/favicon.png", "/icons/")
 CAMERA_PATH = "/camera"  # 端末のカメラの映像を受け取る
-CAMERA_SCRIPT = "camera.js"
-SCRIPT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), CAMERA_SCRIPT)
+SCRIPTS = ("camera.js", "tap.js")  # Flet のページに加えるスクリプト
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 VERSION_PATH = "/version"  # 端末で開いているページが古くないかを確かめる
 MAX_IMAGE = 2 * 1024 * 1024
 WINDOW_PATH = "/open-window"  # 動いているアプリに、ウィンドウを開いてもらう
@@ -326,29 +326,34 @@ class Reconnect:
 
 @functools.cache
 def script_version():
-    """起動したときの camera.js の版"""
-    with open(SCRIPT_FILE, "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()[:8]
+    """起動したときのスクリプトの版"""
+    digest = hashlib.sha256()
+    for name in SCRIPTS:
+        with open(os.path.join(SCRIPT_DIR, name), "rb") as f:
+            digest.update(f.read())
+    return digest.hexdigest()[:8]
 
 
 def create_assets():
-    """Flet のページにカメラのスクリプトを加えて、その置き場所を返す"""
+    """Flet のページにスクリプトを加えて、その置き場所を返す"""
     import flet_web
 
     # 参照がなくなると消えるので、アプリが終わるまで持っておく
     global assets
     assets = tempfile.TemporaryDirectory(prefix="librarian-")
-    shutil.copy(SCRIPT_FILE, assets.name)
+    for name in SCRIPTS:
+        shutil.copy(os.path.join(SCRIPT_DIR, name), assets.name)
     with open(
         os.path.join(flet_web.get_package_web_dir(), "index.html"), encoding="utf-8"
     ) as f:
         page = f.read()
     # 内容を変えたときに、端末に残っている古いスクリプトが使われないよう、版を付ける
-    tag = '<script src="{}?v={}"></script>\n</body>'.format(
-        CAMERA_SCRIPT, script_version()
+    tags = "".join(
+        '<script src="{}?v={}"></script>\n'.format(name, script_version())
+        for name in SCRIPTS
     )
     with open(os.path.join(assets.name, "index.html"), "w", encoding="utf-8") as f:
-        f.write(page.replace("</body>", tag))
+        f.write(page.replace("</body>", tags + "</body>"))
     return assets.name
 
 
