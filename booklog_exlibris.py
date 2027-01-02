@@ -183,7 +183,7 @@ class BooklogExlibris(ft.Column):
             max_lines=5,
         )
         self.summary = ft.Text(
-            "検索履歴", col={"xs": 12, "md": 10}, theme_style=ft.TextThemeStyle.TITLE_LARGE
+            "検索履歴", expand=True, theme_style=ft.TextThemeStyle.TITLE_LARGE
         )
         scroller = util.ScrollColumn(ft.SelectionArea(self.table))
         self.scroll_position = util.ScrollPosition(scroller)
@@ -192,18 +192,16 @@ class BooklogExlibris(ft.Column):
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 self.text,
                 ft.Divider(),
-                ft.ResponsiveRow(
+                ft.Row(
                     [
                         self.summary,
                         ft.FilledButton(
                             "コピー",
-                            col={"xs": 6, "md": 1},
                             icon=ft.Icons.COPY,
                             on_click=lambda _: copy(),
                         ),
                         ft.FilledButton(
                             "クリア",
-                            col={"xs": 6, "md": 1},
                             icon=ft.Icons.CLEAR,
                             on_click=lambda _: clear(),
                         ),

@@ -16,6 +16,10 @@ class BooklogLocation(ft.Column):
         self.categories = categories
         self.menu = menu
 
+    def is_editing(self):
+        """まだ変更していない本の入力があれば True を返す"""
+        return bool((self.text.value or "").strip())
+
     def build(self):
         self.table = util.BookTable(
             self.page, ["number", "asin", "title", "before", "after", "menu"]
@@ -108,10 +112,10 @@ class BooklogLocation(ft.Column):
                 self.text,
                 ft.ResponsiveRow(
                     [
-                        ft.Column(col={"xs": 12, "md": 10}, controls=[self.dropdown]),
+                        ft.Column(col={"xs": 12, "md": 9, "lg": 10}, controls=[self.dropdown]),
                         ft.FilledButton(
                             "まとめて変更",
-                            col={"xs": 12, "md": 2},
+                            col={"xs": 12, "md": 3, "lg": 2},
                             icon=ft.Icons.CHANGE_CIRCLE,
                             on_click=lambda _: submit(),
                         ),
@@ -119,16 +123,15 @@ class BooklogLocation(ft.Column):
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
                 ft.Divider(),
-                ft.ResponsiveRow(
+                ft.Row(
                     [
                         ft.Text(
                             "変更履歴",
-                            col={"xs": 7, "md": 11},
+                            expand=True,
                             theme_style=ft.TextThemeStyle.TITLE_LARGE,
                         ),
                         ft.FilledButton(
                             "クリア",
-                            col={"xs": 5, "md": 1},
                             icon=ft.Icons.CLEAR,
                             on_click=lambda _: clear(),
                         ),

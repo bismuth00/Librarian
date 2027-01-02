@@ -37,6 +37,10 @@ class CosmosInventory(ft.Column):
         self.books = books
         self.menu = menu
 
+    def is_editing(self):
+        """まだ保存していない棚卸の結果があれば True を返す"""
+        return any(checkbox.value for checkbox in list(self.checks.values()))
+
     def build(self):
         self.checks = {}
 
@@ -260,17 +264,17 @@ class CosmosInventory(ft.Column):
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 ft.ResponsiveRow(
                     [
-                        ft.Column(col={"xs": 6, "md": 4}, controls=[self.location]),
-                        ft.Column(col={"xs": 6, "md": 4}, controls=[self.category]),
+                        ft.Column(col={"xs": 6, "md": 3, "lg": 4}, controls=[self.location]),
+                        ft.Column(col={"xs": 6, "md": 3, "lg": 4}, controls=[self.category]),
                         ft.FilledButton(
                             "データ取得",
-                            col={"xs": 6, "md": 2},
+                            col={"xs": 6, "md": 3, "lg": 2},
                             icon=ft.Icons.DOWNLOAD,
                             on_click=lambda _: download(),
                         ),
                         ft.FilledButton(
                             "棚卸終了",
-                            col={"xs": 6, "md": 2},
+                            col={"xs": 6, "md": 3, "lg": 2},
                             icon=ft.Icons.PIN_END,
                             on_click=lambda _: confirm(),
                         ),

@@ -21,6 +21,13 @@ class BooklogInventory(ft.Column):
         self.menu = menu
         self.category = None  # 棚卸中のカテゴリ。データ取得のあとに選び直しても変わらない
 
+    def is_editing(self):
+        """まだ保存していない棚卸の結果があれば True を返す"""
+        return any(
+            row.cells[4].content.value != util.STATE_UNKNOWN_KEY
+            for row in self.table.rows
+        )
+
     def build(self):
         self.table = util.BookList(
             self.page, ["number", "asin", "title", "tags", "state", "menu"]
@@ -330,16 +337,16 @@ class BooklogInventory(ft.Column):
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 ft.ResponsiveRow(
                     [
-                        ft.Column(col={"xs": 12, "md": 8}, controls=[self.dropdown]),
+                        ft.Column(col={"xs": 12, "md": 6, "lg": 8}, controls=[self.dropdown]),
                         ft.FilledButton(
                             "データ取得",
-                            col={"xs": 6, "md": 2},
+                            col={"xs": 6, "md": 3, "lg": 2},
                             icon=ft.Icons.DOWNLOAD,
                             on_click=lambda _: download(),
                         ),
                         ft.FilledButton(
                             "棚卸終了",
-                            col={"xs": 6, "md": 2},
+                            col={"xs": 6, "md": 3, "lg": 2},
                             icon=ft.Icons.PIN_END,
                             on_click=lambda _: confirm(),
                         ),

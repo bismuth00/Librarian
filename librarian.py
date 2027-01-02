@@ -1,7 +1,14 @@
+import sys
+
+import restart
+
+if __name__ == "__main__" and "--web" in sys.argv[1:]:
+    # 待つだけの親が、使わない部品まで読み込まないよう、ほかの import より先に行う
+    restart.supervise()
+
 import json
 import os
 import signal
-import sys
 import threading
 
 import flet as ft
@@ -23,6 +30,7 @@ from cosmos import Cosmos
 
 window_page = None  # この PC で開いているウィンドウ
 window_requested = threading.Event()
+open_pages = {}  # 開いている画面と、その各タブの中身
 
 
 def open_window():
@@ -91,6 +99,9 @@ def main(page: ft.Page):
         )
 
         opened = get_view()
+        if page.web:
+            open_pages[page] = [tab.content for group in groups for tab in group.tabs]
+            page.on_close = lambda _: open_pages.pop(page, None)
 
         def keep_scroll(view):
             if get_view() is not view:
@@ -145,6 +156,27 @@ def run_window():
         interrupt()
 
 
+def is_busy():
+    """起動し直すと失われる入力や、途中の操作があれば True を返す"""
+    return any(
+        util.has_open_dialog(page)
+        or any(view.is_editing() for view in views if hasattr(view, "is_editing"))
+        for page, views in list(open_pages.items())
+    )
+
+
+def restart_app():
+    """処理や入力の途中でなければ、新しいプログラムで起動し直す"""
+    if not util.work_lock.acquire(blocking=False):
+        return
+    if is_busy():
+        util.work_lock.release()
+        return
+    print("アプリが新しくなったので、起動し直します", flush=True)
+    browser_window.shutdown()
+    os._exit(restart.RESTART_CODE)
+
+
 def serve():
     """ウィンドウを出さずに、ほかの端末のブラウザで開けるようにして待つ"""
     if not web.is_enabled():
@@ -154,13 +186,16 @@ def serve():
     except OSError:
         sys.exit("アプリがもう動いているか、ほかのアプリが同じポートを使っています")
     print("http://{}:{} で開けます。終わるときは Ctrl+C を押してください".format(web.HOST, port))
+    watcher = restart.Watcher()
     while True:
         # Flet が変えたままだと、待っている間の Ctrl+C が効かない
         signal.signal(signal.SIGINT, signal.default_int_handler)
         try:
             # Windows では、時間を区切らないと Ctrl+C を受け取れない
             while not window_requested.wait(0.5):
-                pass
+                if watcher.is_outdated():
+                    restart_app()
+                    watcher.notify_waiting()
         except KeyboardInterrupt:
             interrupt()
         window_requested.clear()
