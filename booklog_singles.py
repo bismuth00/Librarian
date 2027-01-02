@@ -158,29 +158,14 @@ class BooklogSingles(ft.Column):
             on_change=on_change,
             on_submit=lambda _: show(False),
         )
-        if util.is_narrow(self.page.width):
-            header = self.text
-            heading = util.add_refresh_button(self.summary, lambda _: show(True))
-        else:
-            heading = self.summary
-            header = ft.ResponsiveRow(
-                [
-                    ft.Column(col={"xs": 7, "md": 10}, controls=[self.text]),
-                    ft.FilledButton(
-                        "更新",
-                        col={"xs": 5, "md": 2},
-                        icon=ft.Icons.REFRESH,
-                        on_click=lambda _: show(True),
-                    ),
-                ],
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            )
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
-                header,
+                self.text,
                 ft.Divider(),
-                heading,
+                util.add_refresh_button(
+                    self.page, self.summary, lambda _: show(True)
+                ),
                 self.table,
             ]
         )
