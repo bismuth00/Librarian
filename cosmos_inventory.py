@@ -286,8 +286,14 @@ class CosmosInventory(ft.Column):
                 self.text,
                 ft.ResponsiveRow(
                     [
-                        ft.Column(col={"xs": 6, "md": 3, "lg": 4}, controls=[self.location]),
-                        ft.Column(col={"xs": 6, "md": 3, "lg": 4}, controls=[self.category]),
+                        # 2 つの欄は左に詰め、幅が足りないときだけ半分ずつに縮める
+                        ft.Row(
+                            [
+                                ft.Container(d, expand=True, expand_loose=True)
+                                for d in (self.location, self.category)
+                            ],
+                            col={"xs": 12, "md": 6, "lg": 8},
+                        ),
                         ft.FilledButton(
                             "データ取得",
                             col={"xs": 6, "md": 3, "lg": 2},
