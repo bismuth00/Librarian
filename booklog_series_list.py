@@ -154,6 +154,8 @@ class BooklogSeriesList(ft.Column):
             )
             if narrow:
                 util.shrink_dropdown(self.status)
+                self.status.text_size = 12
+                self.status.content_padding = ft.padding.only(left=8)
             self.status_box.controls = [self.status]
 
         def update_statuses(only=None):
@@ -420,7 +422,7 @@ class BooklogSeriesList(ft.Column):
 
         self.show = show
         self.refresh = refresh
-        # 狭い画面では、一覧を広く使えるように、入力欄と並べて 1 行に収める
+        # 狭い画面では、入力欄と状態の欄を 1 行に収め、更新は見出しの右端に置く
         narrow = util.is_narrow(self.page.width)
         self.text = util.InputField(
             label="シリーズ名 or ISBN" if narrow else "シリーズ名 or ISBN or ASIN",
@@ -428,22 +430,29 @@ class BooklogSeriesList(ft.Column):
             on_submit=lambda _: show(False),
         )
         self.status = ft.Dropdown(value=STATUS_ALL)
-        self.status_box = ft.Row(width=168 if narrow else 184)
+        self.status_box = ft.Row(width=158 if narrow else 184)
         update_options()
         self.text.expand = True
         if narrow:
-            self.text.label_style = ft.TextStyle(size=13)
-            self.text.content_padding = ft.padding.only(left=8, right=4)
-            button = ft.IconButton(ft.Icons.REFRESH, tooltip="更新", width=36, padding=0)
+            button = ft.IconButton(
+                ft.Icons.REFRESH, tooltip="更新", width=36, height=36, padding=0
+            )
+            # ボタンと並べても、絞り込んだときの見出しが 1 行に収まる大きさ
+            self.summary.size = 20
+            self.summary.expand = True
+            header = ft.Row([self.text, self.status_box], spacing=6)
+            summary = ft.Row([self.summary, button], spacing=0)
         else:
             button = ft.FilledButton("更新", icon=ft.Icons.REFRESH)
+            header = ft.Row([self.text, self.status_box, button])
+            summary = self.summary
         button.on_click = lambda _: show(True)
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
-                ft.Row([self.text, self.status_box, button], spacing=4 if narrow else 10),
+                header,
                 ft.Divider(),
-                self.summary,
+                summary,
                 self.banner,
                 self.table,
                 self.source,
