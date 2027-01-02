@@ -61,12 +61,37 @@ def shrink_dropdown(dropdown):
 
 
 def create_small_button(text, on_click):
-    """狭い画面で、入力欄などの横に並べるボタン"""
+    """狭い画面で、入力欄や見出しの横に並べるボタン"""
     return ft.FilledButton(
         text,
+        height=36,
         style=ft.ButtonStyle(padding=ft.padding.symmetric(horizontal=12)),
         on_click=on_click,
     )
+
+
+def create_heading(page, text, **kwargs):
+    """各タブの一覧の見出し。狭い画面では、件数を付けても 1 行に収まる大きさにする"""
+    return ft.Text(
+        text,
+        theme_style=ft.TextThemeStyle.TITLE_LARGE,
+        size=20 if is_narrow(page.width) else None,
+        **kwargs,
+    )
+
+
+def add_refresh_button(heading, on_click):
+    """狭い画面で、見出しの右端に「更新」のアイコンを置いた行を作る"""
+    heading.expand = True
+    button = ft.IconButton(
+        ft.Icons.REFRESH,
+        tooltip="更新",
+        width=36,
+        height=36,
+        padding=0,
+        on_click=on_click,
+    )
+    return ft.Row([heading, button], spacing=0)
 
 
 class InputField(ft.TextField):

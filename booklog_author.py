@@ -33,7 +33,7 @@ class BooklogAuthor(ft.Column):
         self.table = util.BookTable(
             self.page, ["number", "asin", "title", "author", "category", "menu"]
         )
-        self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
+        self.summary = util.create_heading(self.page, "検索結果")
 
         def append(book):
             names = "、".join(book["authors"])

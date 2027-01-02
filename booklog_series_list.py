@@ -65,7 +65,7 @@ class BooklogSeriesList(ft.Column):
         )
         self.banner = util.Banner()
         self.scroll_position = util.ScrollPosition(self.table.view)
-        self.summary = ft.Text("シリーズ一覧", theme_style=ft.TextThemeStyle.TITLE_LARGE)
+        self.summary = util.create_heading(self.page, "シリーズ一覧")
 
         def create_row(item):
             names = [name for name, _ in item["categories"]]
@@ -434,25 +434,20 @@ class BooklogSeriesList(ft.Column):
         update_options()
         self.text.expand = True
         if narrow:
-            button = ft.IconButton(
-                ft.Icons.REFRESH, tooltip="更新", width=36, height=36, padding=0
-            )
-            # ボタンと並べても、絞り込んだときの見出しが 1 行に収まる大きさ
-            self.summary.size = 20
-            self.summary.expand = True
             header = ft.Row([self.text, self.status_box], spacing=6)
-            summary = ft.Row([self.summary, button], spacing=0)
+            heading = util.add_refresh_button(self.summary, lambda _: show(True))
         else:
-            button = ft.FilledButton("更新", icon=ft.Icons.REFRESH)
+            button = ft.FilledButton(
+                "更新", icon=ft.Icons.REFRESH, on_click=lambda _: show(True)
+            )
             header = ft.Row([self.text, self.status_box, button])
-            summary = self.summary
-        button.on_click = lambda _: show(True)
+            heading = self.summary
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 header,
                 ft.Divider(),
-                summary,
+                heading,
                 self.banner,
                 self.table,
                 self.source,

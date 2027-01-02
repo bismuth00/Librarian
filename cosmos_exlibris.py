@@ -77,7 +77,11 @@ class CosmosExlibris(ft.Column):
                         ft.Column(col={"xs": 12, "md": 8}, controls=[self.list]),
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    # 狭い画面で縦に並んだとき、候補がないのに空きができないようにする
+                    run_spacing=0,
                 ),
+                # 狭い画面では、ほかのタブと同じように入力欄と一覧を区切る
+                ft.Divider(visible=util.is_narrow(self.page.width)),
                 scroller,
             ]
         )

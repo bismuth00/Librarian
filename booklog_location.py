@@ -111,6 +111,7 @@ class BooklogLocation(ft.Column):
         scroller = util.ScrollColumn(ft.SelectionArea(self.table))
         self.scroll_position = util.ScrollPosition(scroller)
         if narrow:
+            clear_button = util.create_small_button("クリア", lambda _: clear())
             util.shrink_dropdown(self.dropdown)
             header = ft.Row(
                 [
@@ -120,6 +121,9 @@ class BooklogLocation(ft.Column):
                 spacing=6,
             )
         else:
+            clear_button = ft.FilledButton(
+                "クリア", icon=ft.Icons.CLEAR, on_click=lambda _: clear()
+            )
             header = ft.ResponsiveRow(
                 [
                     ft.Column(col={"xs": 12, "md": 9, "lg": 10}, controls=[self.dropdown]),
@@ -140,16 +144,8 @@ class BooklogLocation(ft.Column):
                 ft.Divider(),
                 ft.Row(
                     [
-                        ft.Text(
-                            "変更履歴",
-                            expand=True,
-                            theme_style=ft.TextThemeStyle.TITLE_LARGE,
-                        ),
-                        ft.FilledButton(
-                            "クリア",
-                            icon=ft.Icons.CLEAR,
-                            on_click=lambda _: clear(),
-                        ),
+                        util.create_heading(self.page, "変更履歴", expand=True),
+                        clear_button,
                     ]
                 ),
                 scroller,

@@ -102,10 +102,14 @@ class CosmosInventory(ft.Column):
             with util.OpenWaitDialog(self.page, "データ取得中…") as wait:
                 load(wait)
 
+        def clear_candidates():
+            self.candidates.controls.clear()
+            self.candidates.visible = not narrow
+
         def load(wait):
             self.table.rows.clear()
             self.checks.clear()
-            self.candidates.controls.clear()
+            clear_candidates()
             targets = sorted(
                 ((k, b) for k, b in self.books.items() if is_target(b)),
                 key=lambda item: book_order(item[1]),
@@ -154,7 +158,7 @@ class CosmosInventory(ft.Column):
 
         def select(key):
             check(key)
-            self.candidates.controls.clear()
+            clear_candidates()
             update_summary()
             self.text.focus()
             self.page.update()
@@ -162,7 +166,7 @@ class CosmosInventory(ft.Column):
         def submit():
             text = self.text.value.strip().upper()
             self.text.value = ""
-            self.candidates.controls.clear()
+            clear_candidates()
             if text and not self.checks:
                 show("先に「データ取得」を押してください", error=True)
             elif text:
@@ -173,6 +177,7 @@ class CosmosInventory(ft.Column):
                     check(listed[0], others)
                 elif listed:
                     show("「{}」の候補が複数あります。選んでください".format(text))
+                    self.candidates.visible = True
                     for k in listed:
                         self.candidates.controls.append(
                             ft.OutlinedButton(
@@ -224,7 +229,7 @@ class CosmosInventory(ft.Column):
             self.table.rows.clear()
             self.table.show_all()
             self.checks.clear()
-            self.candidates.controls.clear()
+            clear_candidates()
             update_summary()
             show("保存しました(確認済み {}件、所在不明 {}件)".format(checked, unknown))
             self.page.update()
@@ -253,7 +258,7 @@ class CosmosInventory(ft.Column):
         # 全件の表示は時間がかかるので、最初のカテゴリを選んでおく
         if len(self.category.options) > 1:
             self.category.value = self.category.options[1].key
-        self.candidates = ft.Row(wrap=True)
+        self.candidates = ft.Row(wrap=True, visible=not narrow)
         self.text = util.InputField(
             label="管理番号 or ISBN", on_submit=lambda _: submit()
         )
