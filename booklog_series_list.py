@@ -420,25 +420,20 @@ class BooklogSeriesList(ft.Column):
 
         self.show = show
         self.refresh = refresh
-        # 狭い画面では、入力欄と状態の欄を 1 行に収める
         narrow = util.is_narrow(self.page.width)
         self.text = util.InputField(
-            label="シリーズ名 or ISBN" if narrow else "シリーズ名 or ISBN or ASIN",
+            label="シリーズ名 or ISBN or ASIN",
             on_change=on_change,
             on_submit=lambda _: show(False),
         )
         self.status = ft.Dropdown(value=STATUS_ALL)
-        self.status_box = ft.Row(width=158 if narrow else 232)
+        self.status_box = ft.Row(width=232)
         update_options()
-        if narrow:
-            self.text.expand = True
-            header = [ft.Row([self.text, self.status_box], spacing=6)]
-        else:
-            header = [self.text, self.status_box]
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
-                *header,
+                self.text,
+                self.status_box,
                 ft.Divider(),
                 util.add_refresh_button(self.summary, lambda _: show(True)),
                 self.banner,
