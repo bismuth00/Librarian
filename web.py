@@ -142,19 +142,6 @@ def is_valid_token(settings, token):
     return int(limit) > time.time()
 
 
-def handle_loop_error(loop, context):
-    """待ち受けの裏で起きた例外を表示する。端末が先に通信を切っただけのものは、表示しない
-
-    Windows の asyncio は、ブラウザを閉じるなどして切れた通信を片付けるときに、
-    もう切れているという例外を起こす。アプリへの切断の知らせは、その前に済んでいる。
-    """
-    if isinstance(
-        context.get("exception"), (ConnectionResetError, ConnectionAbortedError)
-    ) and "_call_connection_lost" in context.get("message", ""):
-        return
-    loop.default_exception_handler(context)
-
-
 class PinGate:
     """暗証番号を入れた端末だけを、app に通す"""
 
@@ -171,7 +158,6 @@ class PinGate:
         from starlette.responses import Response
 
         if scope["type"] == "lifespan":
-            asyncio.get_running_loop().set_exception_handler(handle_loop_error)
             await self.app(scope, receive, send)
             return
         token = HTTPConnection(scope).cookies.get(COOKIE, "")
@@ -372,6 +358,17 @@ def create_assets():
     return assets.name
 
 
+def serve(server, sock):
+    """待ち受けを、止まるまで続ける
+
+    Windows で普段使われる ProactorEventLoop は、ブラウザが先に通信を切ると、通信を片付ける途中で
+    例外を起こし、ソケットを閉じずに終わる(Python 3.14.11 で直った)。そうならない
+    SelectorEventLoop で動かす。この中では、asyncio のサブプロセスは使えない。
+    """
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        runner.run(server.serve([sock]))
+
+
 def start(main, open_window):
     """待ち受けを裏で始めて、ポートを返す。ポートがふさがっていれば OSError を起こす"""
     settings = load_settings()
@@ -404,5 +401,5 @@ def start(main, open_window):
         log_level=logging.WARNING,
     )
     server = uvicorn.Server(config)
-    threading.Thread(target=server.run, args=([sock],), daemon=True).start()
+    threading.Thread(target=serve, args=(server, sock), daemon=True).start()
     return settings["port"]
