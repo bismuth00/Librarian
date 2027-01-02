@@ -274,10 +274,10 @@ class CosmosInventory(ft.Column):
                 util.shrink_dropdown(dropdown)
             self.text.expand = True
             header = [
-                ft.Row([self.location, self.category], spacing=6),
+                ft.Row([self.text, ft.Row([self.location], width=150)], spacing=6),
                 ft.Row(
                     [
-                        self.text,
+                        self.category,
                         util.create_small_button("データ取得", lambda _: download()),
                         util.create_small_button("終了", lambda _: confirm()),
                     ],
