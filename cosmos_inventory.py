@@ -67,8 +67,7 @@ class CosmosInventory(ft.Column):
 
         def show(message, error=False):
             self.message.value = message
-            # 広い画面では、出したり消したりで下の表が動かないよう、空でも場所を取っておく
-            self.message.visible = bool(message) or not narrow
+            self.message.visible = bool(message)
             self.message.color = ft.Colors.ERROR if error else None
 
         def count():
@@ -90,7 +89,6 @@ class CosmosInventory(ft.Column):
 
         def update_summary():
             self.summary.value = "確認済み {}件 / 未確認 {}件".format(*count())
-            self.summary.visible = True
 
         def on_check(_):
             update_summary()
@@ -102,7 +100,7 @@ class CosmosInventory(ft.Column):
 
         def clear_candidates():
             self.candidates.controls.clear()
-            self.candidates.visible = not narrow
+            self.candidates.visible = False
 
         def load(wait):
             self.table.rows.clear()
@@ -256,12 +254,12 @@ class CosmosInventory(ft.Column):
         # 全件の表示は時間がかかるので、最初のカテゴリを選んでおく
         if len(self.category.options) > 1:
             self.category.value = self.category.options[1].key
-        self.candidates = ft.Row(wrap=True, visible=not narrow)
+        self.candidates = ft.Row(wrap=True, visible=False)
         self.text = util.InputField(
             label="管理番号 or ISBN", on_submit=lambda _: submit()
         )
-        self.message = ft.Text("", visible=not narrow)
-        self.summary = ft.Text("", visible=not narrow)
+        self.message = ft.Text("", visible=False)
+        self.summary = ft.Text("")
 
         self.table = util.BookList(
             self.page, ["number", "class_id", "title", "inventory", "checked", "menu"]
@@ -285,6 +283,7 @@ class CosmosInventory(ft.Column):
             ]
         else:
             header = [
+                self.text,
                 ft.ResponsiveRow(
                     [
                         ft.Column(col={"xs": 6, "md": 3, "lg": 4}, controls=[self.location]),
@@ -304,7 +303,6 @@ class CosmosInventory(ft.Column):
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
-                self.text,
             ]
         self.controls.extend(
             [
@@ -312,8 +310,11 @@ class CosmosInventory(ft.Column):
                 *header,
                 self.message,
                 self.candidates,
-                self.summary,
                 ft.Divider(),
+                ft.Row(
+                    [util.create_heading(self.page, "棚卸一覧"), self.summary],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                ),
                 self.table,
             ]
         )
