@@ -436,9 +436,7 @@ class BooklogSeriesList(ft.Column):
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 ft.Row([self.text, self.status_box], spacing=6 if narrow else 10),
                 ft.Divider(),
-                util.add_refresh_button(
-                    self.page, self.summary, lambda _: show(True)
-                ),
+                util.add_refresh_button(self.summary, lambda _: show(True)),
                 self.banner,
                 self.table,
                 self.source,

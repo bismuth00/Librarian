@@ -163,9 +163,7 @@ class BooklogSingles(ft.Column):
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 self.text,
                 ft.Divider(),
-                util.add_refresh_button(
-                    self.page, self.summary, lambda _: show(True)
-                ),
+                util.add_refresh_button(self.summary, lambda _: show(True)),
                 self.table,
             ]
         )
