@@ -303,7 +303,8 @@ class BooklogSeriesList(ft.Column):
             error = None
             query = self.text.value
             matches = [False] * len(self.series)
-            conditions = []
+            searched = ""
+            title = "シリーズ一覧"
             status = self.status.value
             try:
                 asin, name = util.parse_query(query)
@@ -311,11 +312,9 @@ class BooklogSeriesList(ft.Column):
                     error = "シリーズ名か ISBN、ASIN を入力してください"
                 elif asin or name:
                     matches = search(asin, name)
-                    conditions.append("「{}」".format(asin or name))
+                    searched = "「{}」".format(asin or name)
                     if not any(matches):
-                        error = "「{}」のシリーズが見つかりませんでした".format(
-                            asin or name
-                        )
+                        error = searched + "のシリーズが見つかりませんでした"
                 else:
                     matches = [not s["single"] for s in self.series]
             except RuntimeError as e:
@@ -327,14 +326,17 @@ class BooklogSeriesList(ft.Column):
                     for match, item, row in zip(matches, self.series, self.table.rows)
                 ]
                 label = STATUS_LABELS.get(status, status)
-                conditions.append("状態「{}」".format(label))
-                if found and conditions[1:] and not any(matches):
-                    error = "{}のシリーズが見つかりませんでした".format("と".join(conditions))
+                title = label + " 一覧"
+                if found and searched and not any(matches):
+                    error = "{}と状態「{}」のシリーズが見つかりませんでした".format(
+                        searched, label
+                    )
             self.table.show_rows(matches)
-            self.summary.value = error or "シリーズ一覧 {}シリーズ {}冊{}".format(
+            self.summary.value = error or "{} {}シリーズ{}冊{}".format(
+                title,
                 sum(matches),
                 sum(s["count"] for s, match in zip(self.series, matches) if match),
-                "({}で絞り込み)".format("と".join(conditions)) if conditions else "",
+                "({}で絞り込み)".format(searched) if searched else "",
             )
             if self.shelf.missing:
                 self.summary.value += " ※本棚の{}冊を読み込めませんでした".format(
