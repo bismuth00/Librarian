@@ -318,7 +318,7 @@ class CosmosInventory(ft.Column):
                 self.candidates,
                 ft.Divider(),
                 ft.Row(
-                    [util.create_heading(self.page, "棚卸一覧"), self.summary],
+                    [util.create_heading(self.page, "棚卸書籍一覧"), self.summary],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 ),
                 self.table,
