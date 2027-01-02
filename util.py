@@ -103,9 +103,10 @@ def create_heading(page, text, **kwargs):
     )
 
 
-def add_refresh_button(heading, on_click):
-    """狭い画面で、見出しの右端に「更新」のアイコンを置いた行を作る"""
+def add_refresh_button(page, heading, on_click):
+    """見出しの右に「更新」のアイコンを置いた行を作る。狭い画面では、右端にそろえる"""
     heading.expand = True
+    heading.expand_loose = not is_narrow(page.width)
     button = ft.IconButton(
         ft.Icons.REFRESH,
         tooltip="更新",
@@ -114,7 +115,7 @@ def add_refresh_button(heading, on_click):
         padding=0,
         on_click=on_click,
     )
-    return ft.Row([heading, button], spacing=0)
+    return ft.Row([heading, button], spacing=0 if is_narrow(page.width) else 8)
 
 
 class InputField(ft.TextField):
