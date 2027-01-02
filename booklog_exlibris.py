@@ -182,9 +182,21 @@ class BooklogExlibris(ft.Column):
             min_lines=1,
             max_lines=5,
         )
-        self.summary = ft.Text(
-            "検索履歴", expand=True, theme_style=ft.TextThemeStyle.TITLE_LARGE
-        )
+        self.summary = util.create_heading(self.page, "検索履歴", expand=True)
+        if util.is_narrow(self.page.width):
+            buttons = [
+                util.create_small_button("コピー", lambda _: copy()),
+                util.create_small_button("クリア", lambda _: clear()),
+            ]
+        else:
+            buttons = [
+                ft.FilledButton(
+                    "コピー", icon=ft.Icons.COPY, on_click=lambda _: copy()
+                ),
+                ft.FilledButton(
+                    "クリア", icon=ft.Icons.CLEAR, on_click=lambda _: clear()
+                ),
+            ]
         scroller = util.ScrollColumn(ft.SelectionArea(self.table))
         self.scroll_position = util.ScrollPosition(scroller)
         self.controls.extend(
@@ -195,16 +207,7 @@ class BooklogExlibris(ft.Column):
                 ft.Row(
                     [
                         self.summary,
-                        ft.FilledButton(
-                            "コピー",
-                            icon=ft.Icons.COPY,
-                            on_click=lambda _: copy(),
-                        ),
-                        ft.FilledButton(
-                            "クリア",
-                            icon=ft.Icons.CLEAR,
-                            on_click=lambda _: clear(),
-                        ),
+                        *buttons,
                     ]
                 ),
                 scroller,

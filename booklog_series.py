@@ -67,7 +67,7 @@ class BooklogSeries(ft.Column):
         self.table = util.BookTable(
             self.page, ["number", "asin", "title", "volume", "category", "menu"]
         )
-        self.summary = ft.Text("検索結果", theme_style=ft.TextThemeStyle.TITLE_LARGE)
+        self.summary = util.create_heading(self.page, "検索結果")
         # 裏の検索が続いているかどうかと、その結果を表示する帯
         self.banner = util.Banner()
         # シリーズが完結しているかどうかと、その出典
@@ -604,6 +604,9 @@ class BooklogSeries(ft.Column):
                     [self.library, self.source],
                     alignment=ft.MainAxisAlignment.END,
                     spacing=0,
+                    run_spacing=0,
+                    # 狭い画面では、2 つ並べると右が切れる
+                    wrap=util.is_narrow(self.page.width),
                 ),
             ]
         )
