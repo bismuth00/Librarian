@@ -35,6 +35,7 @@ class BooklogInventory(ft.Column):
         self.scroll_position = util.ScrollPosition(self.table.view)
 
         narrow = util.is_narrow(self.page.width)
+        fetch = "取得" if narrow else "データ取得"  # ボタンの文字
 
         def show(message, error=False):
             self.message.value = message
@@ -81,7 +82,7 @@ class BooklogInventory(ft.Column):
                 return False
             self.dropdown.value = category["key"]
             if category is not self.category:
-                message = "「{}」を選びました。「データ取得」を押すと読み込みます".format(name)
+                message = "「{}」を選びました。「{}」を押すと読み込みます".format(name, fetch)
                 if self.category:
                     message += "(今の「{}」の一覧は消えます)".format(self.category["text"])
                 show(message)
@@ -195,7 +196,7 @@ class BooklogInventory(ft.Column):
                     util.STATE_MOVE_KEY if row.data else util.STATE_CHECKED_KEY
                 )
             elif text and not self.category:
-                show("先に「データ取得」を押してください", error=True)
+                show("先に「{}」を押してください".format(fetch), error=True)
             # 13 桁でも、978 で始まらないものは本の下段のバーコードなど
             elif re.match(r"^(978[0-9]{10}|[0-9]{9}[0-9X]|B[0-9A-Z]{9})$", text):
                 add_missing(asin)
@@ -225,7 +226,7 @@ class BooklogInventory(ft.Column):
         def confirm():
             if not self.category:
                 util.open_error_dialog(
-                    self.page, "先に「データ取得」を押してください"
+                    self.page, "先に「{}」を押してください".format(fetch)
                 )
                 return
             targets = get_targets()
@@ -343,7 +344,7 @@ class BooklogInventory(ft.Column):
                 ft.Row(
                     [
                         self.dropdown,
-                        util.create_small_button("データ取得", lambda _: download()),
+                        util.create_small_button(fetch, lambda _: download()),
                         util.create_small_button("終了", lambda _: confirm()),
                     ],
                     spacing=6,

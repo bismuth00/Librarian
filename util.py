@@ -77,21 +77,18 @@ def create_narrow_dropdown(label, value, options):
             )
             for key, text in options
         ],
-        select_icon_size=20,
-        content_padding=ft.padding.only(left=8, top=16, right=2, bottom=16),
+        select_icon_size=18,
+        content_padding=ft.padding.only(left=6, top=16, right=2, bottom=16),
         expand=True,
     )
 
 
-def create_small_button(text, on_click, width=None):
+def create_small_button(text, on_click):
     """狭い画面で、入力欄や見出しの横に並べるボタン"""
     return ft.FilledButton(
         text,
         height=36,
-        width=width,
-        style=ft.ButtonStyle(
-            padding=ft.padding.symmetric(horizontal=4 if width else 10)
-        ),
+        style=ft.ButtonStyle(padding=ft.padding.symmetric(horizontal=10)),
         on_click=on_click,
     )
 
