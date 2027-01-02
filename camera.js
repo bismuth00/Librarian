@@ -32,7 +32,7 @@
       border: 1px solid #73777f; border-radius: 18px; background: #f8f9ff; color: #36618e;
       font: 14px sans-serif; cursor: pointer; }
     #scan-button[aria-pressed="true"] { background: #36618e; color: #fff; border-color: #36618e; }
-    #scan-panel { position: fixed; z-index: 10; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: min(160px, 34vw);
+    #scan-panel { position: fixed; z-index: 10; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); --small: min(160px, 34vw); width: var(--small);
       border-radius: 8px; overflow: hidden; background: #e1e2e8; color: #191c20;
       box-shadow: 0 2px 12px #0008; font: 13px sans-serif; }
     #scan-panel.large { width: min(320px, 65vw); }
@@ -46,10 +46,11 @@
     #scan-status { padding: 6px 4px; line-height: 1.3; font-size: 12px; text-align: center; }
     #scan-panel.large #scan-status { padding: 8px 12px; font-size: 13px; text-align: left; }
     #scan-panel.small #scan-status.guide { display: none; }
-    /* 映像を隠しても、iPhone で読み取りが止まらないよう、display: none にはせず、見えない大きさで映し続ける */
+    /* 映像を隠しても、iPhone で読み取りが止まらないよう、display: none にはせず、透明にして映し続ける。
+       大きさを変えると、小さめに戻すときに描き直しが遅れて黒い帯が見えるので、小さめと同じにしておく */
     #scan-panel.none { width: 152px; }
     #scan-panel.none #scan-view { position: absolute; inset: 0; aspect-ratio: auto; background: none; }
-    #scan-panel.none #scan-view video { width: 1px; height: 1px; opacity: 0.01; }
+    #scan-panel.none #scan-view video { width: var(--small); height: calc(var(--small) / (${ASPECT})); opacity: 0.01; }
     #scan-panel.none #scan-size { top: 50%; transform: translateY(-50%); background: none; stroke: #43474e; }
     #scan-panel.none #scan-status { padding: 10px 30px 10px 10px; text-align: left; }
   `;
