@@ -38,7 +38,8 @@
     #scan-panel.large { width: min(320px, 65vw); }
     #scan-panel[hidden] { display: none; }
     #scan-view { position: relative; display: block; width: 100%; padding: 0; border: 0; cursor: pointer; aspect-ratio: ${ASPECT}; background: #000; }
-    #scan-view video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    /* 映像の縦横の比が途中で変わっても、枠の大きさが変わらないよう、枠に重ねて置く */
+    #scan-view video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
     #scan-view.read { outline: 4px solid #4caf50; outline-offset: -4px; }
     #scan-size { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 4px;
       box-sizing: border-box; border-radius: 4px; background: #0008; stroke: #fff; stroke-width: 2; fill: none; }
@@ -48,7 +49,7 @@
     /* 映像を隠しても、iPhone で読み取りが止まらないよう、display: none にはせず、見えない大きさで映し続ける */
     #scan-panel.none { width: 152px; }
     #scan-panel.none #scan-view { position: absolute; inset: 0; aspect-ratio: auto; background: none; }
-    #scan-panel.none #scan-view video { position: absolute; top: 0; left: 0; width: 1px; height: 1px; opacity: 0.01; }
+    #scan-panel.none #scan-view video { width: 1px; height: 1px; opacity: 0.01; }
     #scan-panel.none #scan-size { top: 50%; transform: translateY(-50%); background: none; stroke: #43474e; }
     #scan-panel.none #scan-status { padding: 10px 30px 10px 10px; text-align: left; }
   `;
@@ -105,6 +106,17 @@
     message = text;
     guide = isGuide;
     update();
+    button.textContent = "カメラ";
+    panel.hidden = false;
+    panel.style.visibility = "visible";
+  }
+
+  // 映像が出て、PC から最初の返事が来るまでは、大きさや文字が変わるのを見せない。
+  // iPhone で映像が始まらなくなるおそれがあるので、場所は取ったまま見えなくする
+  function prepare() {
+    button.textContent = "準備中";
+    panel.hidden = false;
+    panel.style.visibility = "hidden";
   }
   update();
   panel.append(view, status);
@@ -165,7 +177,6 @@
       const started = Date.now();
       if (started - active > IDLE) {
         stop();
-        panel.hidden = false;
         show("3分間読み取りがなかったので、カメラを止めました");
         return;
       }
@@ -201,8 +212,7 @@
   async function open() {
     release();
     const id = run;
-    panel.hidden = false;
-    show("カメラを準備中…");
+    prepare();
     if (!navigator.mediaDevices) {
       show("カメラを使うには、https:// で始まるアドレスで開いてください");
       return;
@@ -237,6 +247,7 @@
   function stop() {
     on = false;
     button.setAttribute("aria-pressed", "false");
+    button.textContent = "カメラ";
     panel.hidden = true;
     release();
   }
