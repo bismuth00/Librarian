@@ -38,8 +38,11 @@
     #scan-panel.large { width: min(320px, 65vw); }
     #scan-panel[hidden] { display: none; }
     #scan-view { position: relative; display: block; width: 100%; padding: 0; border: 0; cursor: pointer; aspect-ratio: ${ASPECT}; background: #000; }
-    /* 映像の縦横の比が途中で変わっても、枠の大きさが変わらないよう、枠に重ねて置く */
-    #scan-view video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+    /* iPhone は、つけ直したときや大きさを変えたときに、映像を枠に合わせず縦長に出すことがある。
+       video は透明にして同じ大きさのまま映し続け、見せる映像は canvas に自分で描く。
+       display: none にすると、読み取りが止まるおそれがある */
+    #scan-view video { position: absolute; top: 0; left: 0; width: var(--small); height: calc(var(--small) / (${ASPECT})); opacity: 0.01; }
+    #scan-view canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
     #scan-view.read { outline: 4px solid #4caf50; outline-offset: -4px; }
     #scan-size { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 4px;
       box-sizing: border-box; border-radius: 4px; background: #0008; stroke: #fff; stroke-width: 2; fill: none; }
@@ -47,11 +50,9 @@
     #scan-panel.large #scan-status { padding: 8px 12px; font-size: 13px; line-height: 17px; text-align: left; }
     #scan-panel.large #scan-status.guide { font-size: 12px; }
     #scan-panel.small #scan-status.guide { display: none; }
-    /* 映像を隠しても、iPhone で読み取りが止まらないよう、display: none にはせず、透明にして映し続ける。
-       大きさを変えると、小さめに戻すときに描き直しが遅れて黒い帯が見えるので、小さめと同じにしておく */
     #scan-panel.none { width: 152px; }
     #scan-panel.none #scan-view { position: absolute; inset: 0; aspect-ratio: auto; background: none; }
-    #scan-panel.none #scan-view video { width: var(--small); height: calc(var(--small) / (${ASPECT})); opacity: 0.01; }
+    #scan-panel.none #scan-view canvas { display: none; }
     #scan-panel.none #scan-size { top: 50%; transform: translateY(-50%); background: none; stroke: #43474e; }
     #scan-panel.none #scan-status { padding: 10px 30px 10px 10px; text-align: left; }
   `;
@@ -74,7 +75,8 @@
   const status = document.createElement("div");
   status.id = "scan-status";
   status.setAttribute("role", "status");
-  view.append(video);
+  const preview = document.createElement("canvas");
+  view.append(video, preview);
   view.insertAdjacentHTML("beforeend", '<svg id="scan-size" viewBox="0 0 16 16"><path/></svg>');
 
   // 押すたびに、この順に切り替える。読み取る範囲は変わらない
@@ -146,17 +148,32 @@
     setTimeout(() => view.classList.remove("read"), 600);
   }
 
-  // 画面に見えている範囲だけを JPEG にする
-  function capture() {
+  // 映像の中央を、枠と同じ縦横の比で切り出して target に描く。幅は width までにする
+  function draw(target, width) {
     const w = video.videoWidth;
     const h = video.videoHeight;
-    const width = Math.min(w, h * ASPECT);
-    const height = width / ASPECT;
-    const scale = Math.min(1, SEND_WIDTH / width);
-    canvas.width = Math.round(width * scale);
-    canvas.height = Math.round(height * scale);
-    canvas.getContext("2d").drawImage(
-      video, (w - width) / 2, (h - height) / 2, width, height, 0, 0, canvas.width, canvas.height);
+    const cropped = Math.min(w, h * ASPECT);
+    const scale = Math.min(1, width / cropped);
+    const size = [Math.round(cropped * scale), Math.round((cropped / ASPECT) * scale)];
+    // 同じ値でも、入れると描いたものが消えてちらつく
+    if (target.width !== size[0]) target.width = size[0];
+    if (target.height !== size[1]) target.height = size[1];
+    target.getContext("2d").drawImage(
+      video, (w - cropped) / 2, (h - cropped / ASPECT) / 2, cropped, cropped / ASPECT, 0, 0, ...size);
+  }
+
+  // カメラがついている間、見せる映像を描き続ける
+  function drawPreview(id) {
+    if (run !== id) return;
+    if (video.videoWidth && preview.clientWidth) {
+      draw(preview, preview.clientWidth * devicePixelRatio);
+    }
+    requestAnimationFrame(() => drawPreview(id));
+  }
+
+  // 画面に見えている範囲だけを JPEG にする
+  function capture() {
+    draw(canvas, SEND_WIDTH);
     return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.7));
   }
 
@@ -209,6 +226,7 @@
     if (stream) stream.getTracks().forEach((track) => track.stop());
     stream = null;
     video.srcObject = null;
+    preview.width = 0; // 前の映像を消す
   }
 
   async function open() {
@@ -243,6 +261,7 @@
     stream = opened;
     video.srcObject = stream;
     video.play().catch(() => {});
+    drawPreview(id);
     loop(id);
   }
 
