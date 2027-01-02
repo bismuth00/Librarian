@@ -6,6 +6,7 @@
 ウィンドウと同じプロセスで動かして、ブクログ用のブラウザや保存するデータを共有する。
 """
 
+import asyncio
 import functools
 import getpass
 import hashlib
@@ -141,6 +142,19 @@ def is_valid_token(settings, token):
     return int(limit) > time.time()
 
 
+def handle_loop_error(loop, context):
+    """待ち受けの裏で起きた例外を表示する。端末が先に通信を切っただけのものは、表示しない
+
+    Windows の asyncio は、ブラウザを閉じるなどして切れた通信を片付けるときに、
+    もう切れているという例外を起こす。アプリへの切断の知らせは、その前に済んでいる。
+    """
+    if isinstance(
+        context.get("exception"), (ConnectionResetError, ConnectionAbortedError)
+    ) and "_call_connection_lost" in context.get("message", ""):
+        return
+    loop.default_exception_handler(context)
+
+
 class PinGate:
     """暗証番号を入れた端末だけを、app に通す"""
 
@@ -157,6 +171,7 @@ class PinGate:
         from starlette.responses import Response
 
         if scope["type"] == "lifespan":
+            asyncio.get_running_loop().set_exception_handler(handle_loop_error)
             await self.app(scope, receive, send)
             return
         token = HTTPConnection(scope).cookies.get(COOKIE, "")
