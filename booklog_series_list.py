@@ -152,6 +152,9 @@ class BooklogSeriesList(ft.Column):
                 expand=True,
                 data=texts,
             )
+            if narrow:
+                self.status.text_size = 14
+                self.status.content_padding = ft.padding.only(left=10)
             self.status_box.controls = [self.status]
 
         def update_statuses(only=None):
@@ -418,30 +421,27 @@ class BooklogSeriesList(ft.Column):
 
         self.show = show
         self.refresh = refresh
+        # 狭い画面では、一覧を広く使えるように、入力欄と並べて 1 行に収める
+        narrow = util.is_narrow(self.page.width)
         self.text = util.InputField(
-            label="シリーズ名 or ISBN or ASIN",
+            label="シリーズ名 or ISBN" if narrow else "シリーズ名 or ISBN or ASIN",
             on_change=on_change,
             on_submit=lambda _: show(False),
         )
         self.status = ft.Dropdown(value=STATUS_ALL)
-        self.status_box = ft.Row(col={"xs": 7, "md": 2})
+        self.status_box = ft.Row(width=136 if narrow else 184)
         update_options()
+        self.text.expand = True
+        if narrow:
+            self.text.label_style = ft.TextStyle(size=14)
+            button = ft.IconButton(ft.Icons.REFRESH, tooltip="更新", width=40)
+        else:
+            button = ft.FilledButton("更新", icon=ft.Icons.REFRESH)
+        button.on_click = lambda _: show(True)
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
-                ft.ResponsiveRow(
-                    [
-                        ft.Column(col={"xs": 12, "md": 8}, controls=[self.text]),
-                        self.status_box,
-                        ft.FilledButton(
-                            "更新",
-                            col={"xs": 5, "md": 2},
-                            icon=ft.Icons.REFRESH,
-                            on_click=lambda _: show(True),
-                        ),
-                    ],
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                ),
+                ft.Row([self.text, self.status_box, button], spacing=6 if narrow else 10),
                 ft.Divider(),
                 self.summary,
                 self.banner,
