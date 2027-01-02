@@ -78,6 +78,16 @@ def interrupt():
             browser.quit()
 
 
+def shutdown():
+    """アプリを起動し直す前に、ブラウザを閉じる。以後、新しいブラウザは起動しない"""
+    STARTING.acquire()
+    for browser in BROWSERS:
+        try:
+            browser.quit()
+        except Exception as e:
+            print("ブラウザの終了エラー:", type(e).__name__, e)
+
+
 class BrowserWindow:
     """ブクログの情報取得に使う Chrome。普段はウィンドウを隠しておく
 

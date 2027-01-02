@@ -21,6 +21,13 @@ class BooklogInventory(ft.Column):
         self.menu = menu
         self.category = None  # 棚卸中のカテゴリ。データ取得のあとに選び直しても変わらない
 
+    def is_editing(self):
+        """まだ保存していない棚卸の結果があれば True を返す"""
+        return any(
+            row.cells[4].content.value != util.STATE_UNKNOWN_KEY
+            for row in self.table.rows
+        )
+
     def build(self):
         self.table = util.BookList(
             self.page, ["number", "asin", "title", "tags", "state", "menu"]

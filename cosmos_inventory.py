@@ -37,6 +37,10 @@ class CosmosInventory(ft.Column):
         self.books = books
         self.menu = menu
 
+    def is_editing(self):
+        """まだ保存していない棚卸の結果があれば True を返す"""
+        return any(checkbox.value for checkbox in list(self.checks.values()))
+
     def build(self):
         self.checks = {}
 

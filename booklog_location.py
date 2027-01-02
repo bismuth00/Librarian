@@ -16,6 +16,10 @@ class BooklogLocation(ft.Column):
         self.categories = categories
         self.menu = menu
 
+    def is_editing(self):
+        """まだ変更していない本の入力があれば True を返す"""
+        return bool((self.text.value or "").strip())
+
     def build(self):
         self.table = util.BookTable(
             self.page, ["number", "asin", "title", "before", "after", "menu"]
