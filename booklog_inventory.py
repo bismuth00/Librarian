@@ -34,8 +34,12 @@ class BooklogInventory(ft.Column):
         )
         self.scroll_position = util.ScrollPosition(self.table.view)
 
+        narrow = util.is_narrow(self.page.width)
+
         def show(message, error=False):
             self.message.value = message
+            # 広い画面では、出したり消したりで下の表が動かないよう、空でも場所を取っておく
+            self.message.visible = bool(message) or not narrow
             self.message.color = ft.Colors.ERROR if error else None
 
         def add_row(asin, title, authors, tags, state, states, moved_from=None):
@@ -331,10 +335,23 @@ class BooklogInventory(ft.Column):
             label="ISBN or ASIN", on_submit=lambda _: submit(), min_lines=1, max_lines=5
         )
         self.dropdown = util.create_dropdown_location(self.categories, "カテゴリ")
-        self.message = ft.Text("")
-        self.controls.extend(
-            [
-                ft.Divider(color=ft.Colors.TRANSPARENT),
+        self.message = ft.Text("", visible=not narrow)
+        if narrow:
+            util.shrink_dropdown(self.dropdown)
+            self.text.expand = True
+            header = [
+                ft.Row([self.dropdown]),
+                ft.Row(
+                    [
+                        self.text,
+                        util.create_small_button("データ取得", lambda _: download()),
+                        util.create_small_button("終了", lambda _: confirm()),
+                    ],
+                    spacing=6,
+                ),
+            ]
+        else:
+            header = [
                 ft.ResponsiveRow(
                     [
                         ft.Column(col={"xs": 12, "md": 6, "lg": 8}, controls=[self.dropdown]),
@@ -354,6 +371,11 @@ class BooklogInventory(ft.Column):
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
                 self.text,
+            ]
+        self.controls.extend(
+            [
+                ft.Divider(color=ft.Colors.TRANSPARENT),
+                *header,
                 self.message,
                 ft.Divider(),
                 self.table,

@@ -53,6 +53,22 @@ def create_tab(page, text, icon, content):
     )
 
 
+def shrink_dropdown(dropdown):
+    """狭い画面で、ほかの部品と並べても選んだ項目が読めるように、文字と余白を小さくする"""
+    dropdown.text_size = 13
+    dropdown.content_padding = ft.padding.only(left=10)
+    dropdown.expand = True
+
+
+def create_small_button(text, on_click):
+    """狭い画面で、入力欄などの横に並べるボタン"""
+    return ft.FilledButton(
+        text,
+        style=ft.ButtonStyle(padding=ft.padding.symmetric(horizontal=12)),
+        on_click=on_click,
+    )
+
+
 class InputField(ft.TextField):
     """各タブの入力欄"""
 

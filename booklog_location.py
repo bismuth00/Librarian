@@ -100,28 +100,43 @@ class BooklogLocation(ft.Column):
                     self.page, "{}件の変更に失敗しました".format(len(pending))
                 )
 
+        narrow = util.is_narrow(self.page.width)
         self.text = util.InputField(
-            label="ISBN or ASIN", multiline=True, min_lines=5, max_lines=5
+            label="ISBN or ASIN",
+            multiline=True,
+            min_lines=2 if narrow else 5,
+            max_lines=5,
         )
         self.dropdown = util.create_dropdown_location(self.categories)
         scroller = util.ScrollColumn(ft.SelectionArea(self.table))
         self.scroll_position = util.ScrollPosition(scroller)
+        if narrow:
+            util.shrink_dropdown(self.dropdown)
+            header = ft.Row(
+                [
+                    self.dropdown,
+                    util.create_small_button("まとめて変更", lambda _: submit()),
+                ],
+                spacing=6,
+            )
+        else:
+            header = ft.ResponsiveRow(
+                [
+                    ft.Column(col={"xs": 12, "md": 9, "lg": 10}, controls=[self.dropdown]),
+                    ft.FilledButton(
+                        "まとめて変更",
+                        col={"xs": 12, "md": 3, "lg": 2},
+                        icon=ft.Icons.CHANGE_CIRCLE,
+                        on_click=lambda _: submit(),
+                    ),
+                ],
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            )
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
                 self.text,
-                ft.ResponsiveRow(
-                    [
-                        ft.Column(col={"xs": 12, "md": 9, "lg": 10}, controls=[self.dropdown]),
-                        ft.FilledButton(
-                            "まとめて変更",
-                            col={"xs": 12, "md": 3, "lg": 2},
-                            icon=ft.Icons.CHANGE_CIRCLE,
-                            on_click=lambda _: submit(),
-                        ),
-                    ],
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                ),
+                header,
                 ft.Divider(),
                 ft.Row(
                     [

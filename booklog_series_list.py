@@ -153,8 +153,7 @@ class BooklogSeriesList(ft.Column):
                 data=texts,
             )
             if narrow:
-                self.status.text_size = 14
-                self.status.content_padding = ft.padding.only(left=10)
+                util.shrink_dropdown(self.status)
             self.status_box.controls = [self.status]
 
         def update_statuses(only=None):
@@ -429,19 +428,20 @@ class BooklogSeriesList(ft.Column):
             on_submit=lambda _: show(False),
         )
         self.status = ft.Dropdown(value=STATUS_ALL)
-        self.status_box = ft.Row(width=136 if narrow else 184)
+        self.status_box = ft.Row(width=168 if narrow else 184)
         update_options()
         self.text.expand = True
         if narrow:
-            self.text.label_style = ft.TextStyle(size=14)
-            button = ft.IconButton(ft.Icons.REFRESH, tooltip="更新", width=40)
+            self.text.label_style = ft.TextStyle(size=13)
+            self.text.content_padding = ft.padding.only(left=8, right=4)
+            button = ft.IconButton(ft.Icons.REFRESH, tooltip="更新", width=36, padding=0)
         else:
             button = ft.FilledButton("更新", icon=ft.Icons.REFRESH)
         button.on_click = lambda _: show(True)
         self.controls.extend(
             [
                 ft.Divider(color=ft.Colors.TRANSPARENT),
-                ft.Row([self.text, self.status_box, button], spacing=6 if narrow else 10),
+                ft.Row([self.text, self.status_box, button], spacing=4 if narrow else 10),
                 ft.Divider(),
                 self.summary,
                 self.banner,
