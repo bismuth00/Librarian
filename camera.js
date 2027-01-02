@@ -5,7 +5,7 @@
   const SEND_WIDTH = 960; // 送る画像の幅の上限
   const INTERVAL = 200; // 送る間隔の下限(ミリ秒)
   const IDLE = 3 * 60 * 1000; // 何も読み取らないまま過ぎたら、通信量を抑えるために止める
-  const GUIDE = "バーコードか ISBN を中央に";
+  const GUIDE = "バーコードか ISBN を映してください";
 
   // ホーム画面から開いたページは、アプリを切り替えても読み込み直されず、古いまま使い続けられる。
   // PC のアプリが新しくなっていたら読み込み直す
@@ -44,7 +44,8 @@
     #scan-size { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 4px;
       box-sizing: border-box; border-radius: 4px; background: #0008; stroke: #fff; stroke-width: 2; fill: none; }
     #scan-status { padding: 6px 4px; line-height: 1.3; font-size: 12px; text-align: center; }
-    #scan-panel.large #scan-status { padding: 8px 12px; font-size: 13px; text-align: left; }
+    #scan-panel.large #scan-status { padding: 8px 12px; font-size: 13px; line-height: 17px; text-align: left; }
+    #scan-panel.large #scan-status.guide { font-size: 12px; }
     #scan-panel.small #scan-status.guide { display: none; }
     /* 映像を隠しても、iPhone で読み取りが止まらないよう、display: none にはせず、透明にして映し続ける。
        大きさを変えると、小さめに戻すときに描き直しが遅れて黒い帯が見えるので、小さめと同じにしておく */
