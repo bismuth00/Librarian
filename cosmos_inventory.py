@@ -277,8 +277,8 @@ class CosmosInventory(ft.Column):
                     [
                         self.location,
                         self.category,
-                        util.create_small_button(fetch, lambda _: download(), 44),
-                        util.create_small_button("終了", lambda _: confirm(), 44),
+                        util.create_small_button(fetch, lambda _: download()),
+                        util.create_small_button("終了", lambda _: confirm()),
                     ],
                     spacing=4,
                 ),
