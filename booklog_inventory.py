@@ -39,8 +39,7 @@ class BooklogInventory(ft.Column):
 
         def show(message, error=False):
             self.message.value = message
-            # 広い画面では、出したり消したりで下の表が動かないよう、空でも場所を取っておく
-            self.message.visible = bool(message) or not narrow
+            self.message.visible = bool(message)
             self.message.color = ft.Colors.ERROR if error else None
 
         def add_row(asin, title, authors, tags, state, states, moved_from=None):
@@ -336,7 +335,7 @@ class BooklogInventory(ft.Column):
             label="ISBN or ASIN", on_submit=lambda _: submit(), min_lines=1, max_lines=5
         )
         self.dropdown = util.create_dropdown_location(self.categories, "カテゴリ")
-        self.message = ft.Text("", visible=not narrow)
+        self.message = ft.Text("", visible=False)
         if narrow:
             util.shrink_dropdown(self.dropdown)
             header = [
@@ -352,6 +351,7 @@ class BooklogInventory(ft.Column):
             ]
         else:
             header = [
+                self.text,
                 ft.ResponsiveRow(
                     [
                         ft.Column(col={"xs": 12, "md": 6, "lg": 8}, controls=[self.dropdown]),
@@ -370,7 +370,6 @@ class BooklogInventory(ft.Column):
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
-                self.text,
             ]
         self.controls.extend(
             [
@@ -378,6 +377,7 @@ class BooklogInventory(ft.Column):
                 *header,
                 self.message,
                 ft.Divider(),
+                util.create_heading(self.page, "棚卸一覧"),
                 self.table,
             ]
         )
