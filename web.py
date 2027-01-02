@@ -6,6 +6,7 @@
 ウィンドウと同じプロセスで動かして、ブクログ用のブラウザや保存するデータを共有する。
 """
 
+import asyncio
 import functools
 import getpass
 import hashlib
@@ -357,6 +358,17 @@ def create_assets():
     return assets.name
 
 
+def serve(server, sock):
+    """待ち受けを、止まるまで続ける
+
+    Windows で普段使われる ProactorEventLoop は、ブラウザが先に通信を切ると、通信を片付ける途中で
+    例外を起こし、ソケットを閉じずに終わる(Python 3.14.11 で直った)。そうならない
+    SelectorEventLoop で動かす。この中では、asyncio のサブプロセスは使えない。
+    """
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        runner.run(server.serve([sock]))
+
+
 def start(main, open_window):
     """待ち受けを裏で始めて、ポートを返す。ポートがふさがっていれば OSError を起こす"""
     settings = load_settings()
@@ -389,5 +401,5 @@ def start(main, open_window):
         log_level=logging.WARNING,
     )
     server = uvicorn.Server(config)
-    threading.Thread(target=server.run, args=([sock],), daemon=True).start()
+    threading.Thread(target=serve, args=(server, sock), daemon=True).start()
     return settings["port"]
