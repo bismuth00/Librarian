@@ -60,12 +60,38 @@ def shrink_dropdown(dropdown):
     dropdown.expand = True
 
 
-def create_small_button(text, on_click):
+def create_narrow_dropdown(label, value, options):
+    """狭い画面で、ボタンなどと何個も並べる選択の欄。options は (key, 文字) のリスト
+
+    ft.Dropdown は矢印だけで 56px を使うので、矢印の小さい DropdownM2 にする。
+    """
+    return ft.DropdownM2(
+        label=label,
+        value=value,
+        options=[
+            ft.dropdownm2.Option(
+                key=key,
+                content=ft.Text(
+                    text, size=12, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS
+                ),
+            )
+            for key, text in options
+        ],
+        select_icon_size=20,
+        content_padding=ft.padding.only(left=8, top=16, right=2, bottom=16),
+        expand=True,
+    )
+
+
+def create_small_button(text, on_click, width=None):
     """狭い画面で、入力欄や見出しの横に並べるボタン"""
     return ft.FilledButton(
         text,
         height=36,
-        style=ft.ButtonStyle(padding=ft.padding.symmetric(horizontal=10)),
+        width=width,
+        style=ft.ButtonStyle(
+            padding=ft.padding.symmetric(horizontal=4 if width else 10)
+        ),
         on_click=on_click,
     )
 
