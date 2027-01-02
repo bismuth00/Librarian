@@ -43,29 +43,27 @@ class CosmosInventory(ft.Column):
 
     def build(self):
         self.checks = {}
+        narrow = util.is_narrow(self.page.width)
+        fetch = "取得" if narrow else "データ取得"  # ボタンの文字
 
         def create_filter(label, get_value):
             counts = Counter(get_value(b) for b in self.books.values())
-            options = [
-                ft.dropdown.Option(
-                    key=FILTER_ALL, text="すべて ({})".format(len(self.books))
-                )
-            ]
+            options = [(FILTER_ALL, "すべて ({})".format(len(self.books)))]
             for k in sorted(counts):
-                options.append(
-                    ft.dropdown.Option(
-                        key=FILTER_PREFIX + k, text="{} ({})".format(k, counts[k])
-                    )
-                )
-            return ft.Dropdown(label=label, value=FILTER_ALL, options=options)
+                options.append((FILTER_PREFIX + k, "{} ({})".format(k, counts[k])))
+            if narrow:
+                return util.create_narrow_dropdown(label, FILTER_ALL, options)
+            return ft.Dropdown(
+                label=label,
+                value=FILTER_ALL,
+                options=[ft.dropdown.Option(key=k, text=text) for k, text in options],
+            )
 
         def is_target(book):
             return self.location.value in (
                 FILTER_ALL,
                 FILTER_PREFIX + get_location(book),
             ) and self.category.value in (FILTER_ALL, FILTER_PREFIX + book["category"])
-
-        narrow = util.is_narrow(self.page.width)
 
         def show(message, error=False):
             self.message.value = message
@@ -84,7 +82,7 @@ class CosmosInventory(ft.Column):
             """
             self.location.value = FILTER_ALL
             self.category.value = FILTER_PREFIX + name
-            message = "「{}」を選びました。「データ取得」を押すと読み込みます".format(name)
+            message = "「{}」を選びました。「{}」を押すと読み込みます".format(name, fetch)
             if self.checks:
                 message += "(今の一覧は消えます)"
             show(message)
@@ -168,7 +166,7 @@ class CosmosInventory(ft.Column):
             self.text.value = ""
             clear_candidates()
             if text and not self.checks:
-                show("先に「データ取得」を押してください", error=True)
+                show("先に「{}」を押してください".format(fetch), error=True)
             elif text:
                 found = [k for k, b in self.books.items() if match_book(b, text)]
                 listed = [k for k in found if k in self.checks]
@@ -236,7 +234,7 @@ class CosmosInventory(ft.Column):
 
         def confirm():
             if not self.checks:
-                show("先に「データ取得」を押してください", error=True)
+                show("先に「{}」を押してください".format(fetch), error=True)
                 self.page.update()
                 return
             dialog = ft.AlertDialog(
@@ -270,18 +268,19 @@ class CosmosInventory(ft.Column):
         )
         self.scroll_position = util.ScrollPosition(self.table.view)
         if narrow:
-            for dropdown in (self.location, self.category):
-                util.shrink_dropdown(dropdown)
-            self.text.expand = True
+            # カテゴリの名前のほうが長い
+            self.location.expand = 5
+            self.category.expand = 6
             header = [
-                ft.Row([self.text, ft.Row([self.location], width=150)], spacing=6),
+                self.text,
                 ft.Row(
                     [
+                        self.location,
                         self.category,
-                        util.create_small_button("データ取得", lambda _: download()),
-                        util.create_small_button("終了", lambda _: confirm()),
+                        util.create_small_button(fetch, lambda _: download(), 44),
+                        util.create_small_button("終了", lambda _: confirm(), 44),
                     ],
-                    spacing=6,
+                    spacing=4,
                 ),
             ]
         else:
