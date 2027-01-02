@@ -65,8 +65,12 @@ class CosmosInventory(ft.Column):
                 FILTER_PREFIX + get_location(book),
             ) and self.category.value in (FILTER_ALL, FILTER_PREFIX + book["category"])
 
+        narrow = util.is_narrow(self.page.width)
+
         def show(message, error=False):
             self.message.value = message
+            # 広い画面では、出したり消したりで下の表が動かないよう、空でも場所を取っておく
+            self.message.visible = bool(message) or not narrow
             self.message.color = ft.Colors.ERROR if error else None
 
         def count():
@@ -88,6 +92,7 @@ class CosmosInventory(ft.Column):
 
         def update_summary():
             self.summary.value = "確認済み {}件 / 未確認 {}件".format(*count())
+            self.summary.visible = True
 
         def on_check(_):
             update_summary()
@@ -252,16 +257,30 @@ class CosmosInventory(ft.Column):
         self.text = util.InputField(
             label="管理番号 or ISBN", on_submit=lambda _: submit()
         )
-        self.message = ft.Text("")
-        self.summary = ft.Text("")
+        self.message = ft.Text("", visible=not narrow)
+        self.summary = ft.Text("", visible=not narrow)
 
         self.table = util.BookList(
             self.page, ["number", "class_id", "title", "inventory", "checked", "menu"]
         )
         self.scroll_position = util.ScrollPosition(self.table.view)
-        self.controls.extend(
-            [
-                ft.Divider(color=ft.Colors.TRANSPARENT),
+        if narrow:
+            for dropdown in (self.location, self.category):
+                util.shrink_dropdown(dropdown)
+            self.text.expand = True
+            header = [
+                ft.Row([self.location, self.category], spacing=6),
+                ft.Row(
+                    [
+                        self.text,
+                        util.create_small_button("データ取得", lambda _: download()),
+                        util.create_small_button("終了", lambda _: confirm()),
+                    ],
+                    spacing=6,
+                ),
+            ]
+        else:
+            header = [
                 ft.ResponsiveRow(
                     [
                         ft.Column(col={"xs": 6, "md": 3, "lg": 4}, controls=[self.location]),
@@ -282,6 +301,11 @@ class CosmosInventory(ft.Column):
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
                 self.text,
+            ]
+        self.controls.extend(
+            [
+                ft.Divider(color=ft.Colors.TRANSPARENT),
+                *header,
                 self.message,
                 self.candidates,
                 self.summary,
