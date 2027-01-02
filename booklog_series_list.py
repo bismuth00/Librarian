@@ -154,8 +154,6 @@ class BooklogSeriesList(ft.Column):
             )
             if narrow:
                 util.shrink_dropdown(self.status)
-                self.status.text_size = 12
-                self.status.content_padding = ft.padding.only(left=8)
             self.status_box.controls = [self.status]
 
         def update_statuses(only=None):

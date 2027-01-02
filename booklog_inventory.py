@@ -338,12 +338,11 @@ class BooklogInventory(ft.Column):
         self.message = ft.Text("", visible=not narrow)
         if narrow:
             util.shrink_dropdown(self.dropdown)
-            self.text.expand = True
             header = [
-                ft.Row([self.dropdown]),
+                self.text,
                 ft.Row(
                     [
-                        self.text,
+                        self.dropdown,
                         util.create_small_button("データ取得", lambda _: download()),
                         util.create_small_button("終了", lambda _: confirm()),
                     ],
