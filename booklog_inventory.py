@@ -377,7 +377,7 @@ class BooklogInventory(ft.Column):
                 *header,
                 self.message,
                 ft.Divider(),
-                util.create_heading(self.page, "棚卸一覧"),
+                util.create_heading(self.page, "棚卸書籍一覧"),
                 self.table,
             ]
         )
