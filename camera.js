@@ -44,7 +44,13 @@
       box-sizing: border-box; border-radius: 4px; background: #0008; stroke: #fff; stroke-width: 2; fill: none; }
     #scan-status { padding: 6px 4px; line-height: 1.3; font-size: 12px; text-align: center; }
     #scan-panel.large #scan-status { padding: 8px 12px; font-size: 13px; text-align: left; }
-    #scan-panel:not(.large) #scan-status.guide { display: none; }
+    #scan-panel.small #scan-status.guide { display: none; }
+    /* 映像を隠しても、iPhone で読み取りが止まらないよう、display: none にはせず、見えない大きさで映し続ける */
+    #scan-panel.none { width: 152px; }
+    #scan-panel.none #scan-view { position: absolute; inset: 0; aspect-ratio: auto; background: none; }
+    #scan-panel.none #scan-view video { position: absolute; top: 0; left: 0; width: 1px; height: 1px; opacity: 0.01; }
+    #scan-panel.none #scan-size { top: 50%; transform: translateY(-50%); background: none; stroke: #43474e; }
+    #scan-panel.none #scan-status { padding: 10px 30px 10px 10px; text-align: left; }
   `;
   document.head.append(style);
 
@@ -68,25 +74,39 @@
   view.append(video);
   view.insertAdjacentHTML("beforeend", '<svg id="scan-size" viewBox="0 0 16 16"><path/></svg>');
 
-  // 映像を押すと、大きさを切り替える。読み取る範囲は変わらない
-  function resize(large) {
-    panel.classList.toggle("large", large);
-    view.setAttribute("aria-label", large ? "映像を小さくする" : "映像を大きくする");
-    view.querySelector("path").setAttribute(
-      "d", large ? "M14 2L9 7M9 3v4h4M2 14l5-5M3 9h4v4" : "M9 7l5-5M10 2h4v4M7 9l-5 5M2 10v4h4");
+  // 押すたびに、この順に切り替える。読み取る範囲は変わらない
+  const EXPAND = "M9 7l5-5M10 2h4v4M7 9l-5 5M2 10v4h4";
+  const SIZES = [
+    { name: "small", label: "映像を大きくする", icon: EXPAND },
+    { name: "large", label: "映像を隠す", icon: "M3 13h10" },
+    { name: "none", label: "映像を表示する", icon: EXPAND },
+  ];
+  let size = Math.max(0, SIZES.findIndex((s) => s.name === localStorage.getItem("camera_size")));
+  let message = "";
+  let guide = false;
+
+  function update() {
+    const { name, label, icon } = SIZES[size];
+    panel.className = name;
+    view.setAttribute("aria-label", label);
+    view.querySelector("path").setAttribute("d", icon);
+    // 映像がないときは、映し方の案内の代わりに、動いていることだけを知らせる
+    status.textContent = guide && name === "none" ? "読み取り中" : message;
+    status.classList.toggle("guide", guide);
   }
-  resize(localStorage.getItem("camera_size") === "large");
   view.addEventListener("click", () => {
-    const large = !panel.classList.contains("large");
-    resize(large);
-    localStorage.setItem("camera_size", large ? "large" : "small");
+    size = (size + 1) % SIZES.length;
+    localStorage.setItem("camera_size", SIZES[size].name);
+    update();
   });
 
   // 小さいときは、映し方の案内を省いて、一覧を隠さないようにする
-  function show(message, guide = false) {
-    status.textContent = message;
-    status.classList.toggle("guide", guide);
+  function show(text, isGuide = false) {
+    message = text;
+    guide = isGuide;
+    update();
   }
+  update();
   panel.append(view, status);
   document.body.append(button, panel);
 
